@@ -11,10 +11,12 @@ from pyrogram.enums import ButtonStyle, ChatType, ChatMemberStatus, ParseMode
 import richpyro as rp
 from pyrogram.parser.markdown import Markdown
 from pyrogram.parser.html import HTML
+from pyrogram.parser import utils as _parser_utils
 from pyrogram.raw.types import (
     MessageEntityBold, MessageEntityItalic, MessageEntityTextUrl, 
     MessageEntityCode, MessageEntityPre, MessageEntitySpoiler, MessageEntityStrike,
-    MessageEntityUnderline, MessageEntityCustomEmoji
+    MessageEntityUnderline, MessageEntityCustomEmoji,
+    MessageEntityMention, MessageEntityMentionName, InputMessageEntityMentionName
 )
 
 def _patch_rich_text_classes():
@@ -54,42 +56,95 @@ def _patch_rich_text_classes():
 _patch_rich_text_classes()
 
 def _entities_to_rich(text, entities):
+    """Convert Pyrogram parsed entities (UTF-16 offsets) cleanly into nested richpyro RichText nodes."""
+    if not text:
+        return [""]
     if not entities:
         return [text]
-    result = []
-    last_offset = 0
-    for ent in entities:
-        if ent.offset > last_offset:
-            result.append(text[last_offset:ent.offset])
-        ent_text = text[ent.offset:ent.offset+ent.length]
+
+    u16_text = _parser_utils.add_surrogates(text)
+    sorted_ents = sorted(entities, key=lambda e: (e.offset, -e.length))
+
+    def _un(s):
+        return _parser_utils.remove_surrogates(s) if s else ""
+
+    def _wrap_entity(ent, inner_parts, raw_span_text):
+        inner = inner_parts[0] if len(inner_parts) == 1 else inner_parts
         if isinstance(ent, MessageEntityBold):
-            result.append(rp.bold(ent_text))
-        elif isinstance(ent, MessageEntityItalic):
-            result.append(rp.italic(ent_text))
-        elif isinstance(ent, MessageEntityCode):
-            result.append(rp.code(ent_text))
-        elif isinstance(ent, MessageEntityPre):
-            result.append(rp.preformatted(ent_text))
-        elif isinstance(ent, MessageEntityTextUrl):
-            result.append(rp.link(ent_text, ent.url))
-        elif isinstance(ent, MessageEntitySpoiler):
-            result.append(rp.spoiler(ent_text))
-        elif isinstance(ent, MessageEntityStrike):
-            result.append(rp.strike(ent_text))
-        elif isinstance(ent, MessageEntityUnderline):
-            result.append(rp.underline(ent_text))
-        elif isinstance(ent, MessageEntityCustomEmoji):
+            return rp.bold(inner)
+        if isinstance(ent, MessageEntityItalic):
+            return rp.italic(inner)
+        if isinstance(ent, MessageEntityCode):
+            return rp.code(raw_span_text)
+        if isinstance(ent, MessageEntityPre):
+            return rp.code(raw_span_text)
+        if isinstance(ent, MessageEntityTextUrl):
+            return rp.link(inner, ent.url)
+        if isinstance(ent, (InputMessageEntityMentionName, MessageEntityMentionName)):
+            raw_uid = getattr(ent, "user_id", None)
+            uid_val = raw_uid if isinstance(raw_uid, int) else getattr(raw_uid, "user_id", None)
+            if uid_val:
+                return rp.user_mention(inner, pyrogram.types.User(id=int(uid_val)))
+            return inner
+        if isinstance(ent, MessageEntityMention):
+            uname = raw_span_text.lstrip("@").strip()
+            return rp.mention(inner, uname) if uname else inner
+        if isinstance(ent, MessageEntitySpoiler):
+            return rp.spoiler(inner)
+        if isinstance(ent, MessageEntityStrike):
+            return rp.strike(inner)
+        if isinstance(ent, MessageEntityUnderline):
+            return rp.underline(inner)
+        if isinstance(ent, MessageEntityCustomEmoji):
             doc_id = getattr(ent, "document_id", None)
             if doc_id:
-                result.append(rp.custom_emoji(ent_text, doc_id))
+                return rp.custom_emoji(str(doc_id), raw_span_text)
+            return inner
+        return inner
+
+    def _build_range(start, end, ent_list):
+        nodes = []
+        cursor = start
+        i = 0
+        while i < len(ent_list):
+            ent = ent_list[i]
+            e_start = max(ent.offset, start)
+            e_end = min(ent.offset + ent.length, end)
+            if e_end <= cursor or e_start >= end:
+                i += 1
+                continue
+            if e_start > cursor:
+                nodes.append(_un(u16_text[cursor:e_start]))
+
+            # Collect strictly nested child entities within [e_start, e_end)
+            children = []
+            j = i + 1
+            while j < len(ent_list) and ent_list[j].offset < e_end:
+                if ent_list[j].offset >= e_start and (ent_list[j].offset + ent_list[j].length) <= e_end:
+                    children.append(ent_list[j])
+                j += 1
+
+            raw_span_text = _un(u16_text[e_start:e_end])
+            if children:
+                inner_parts = _build_range(e_start, e_end, children)
             else:
-                result.append(ent_text)
-        else:
-            result.append(ent_text)
-        last_offset = ent.offset + ent.length
-    if last_offset < len(text):
-        result.append(text[last_offset:])
-    return result
+                inner_parts = [raw_span_text]
+
+            wrapped = _wrap_entity(ent, inner_parts, raw_span_text)
+            if isinstance(wrapped, list):
+                nodes.extend(wrapped)
+            else:
+                nodes.append(wrapped)
+
+            cursor = e_end
+            i = j
+
+        if cursor < end:
+            nodes.append(_un(u16_text[cursor:end]))
+        return [n for n in nodes if n != ""]
+
+    res = _build_range(0, len(u16_text), sorted_ents)
+    return res if res else [text]
 
 _old_send = pyrogram.Client.send_message
 _old_edit = pyrogram.Client.edit_message_text
@@ -143,18 +198,19 @@ async def _patched_send(client, chat_id, text=None, parse_mode=None, reply_marku
                 if r_btns:
                     rp_rows.append(rp.buttons(*r_btns))
             
-            is_html = (parse_mode in [ParseMode.HTML, "html", "HTML"]) or any(t in str(text or "") for t in ["<b>", "<i>", "<code>", "<u>", "<pre>", "<a ", "</a>", "</span>"])
+            if parse_mode in [ParseMode.HTML, "html", "HTML"]:
+                is_html = True
+            elif parse_mode in [ParseMode.MARKDOWN, "markdown", "md", "MARKDOWN", "MD"]:
+                is_html = False
+            else:
+                is_html = any(t in str(text or "") for t in ["<b>", "<i>", "<code>", "<u>", "<pre>", "<a ", "</a>", "</span>", "<blockquote"])
             try:
                 parser = HTML(client) if is_html else Markdown(client)
                 res = await parser.parse(str(text or ""))
                 rich_texts = _entities_to_rich(res['message'], res.get('entities') or [])
                 msg = rp.message(rp.para(*rich_texts), *rp_rows)
             except Exception:
-                try:
-                    content_block = rp.html_message(str(text or "")) if is_html else rp.markdown_message(str(text or ""))
-                    msg = rp.message(content_block, *rp_rows)
-                except Exception:
-                    msg = rp.message(rp.para(str(text or "")), *rp_rows)
+                msg = rp.message(rp.para(str(text or "")), *rp_rows)
             
             safe_kwargs = {k:v for k,v in kwargs.items() if k in ['disable_notification', 'protect_content', 'message_thread_id']}
             if 'reply_parameters' in kwargs and kwargs['reply_parameters']:
@@ -217,18 +273,19 @@ async def _patched_edit(client, chat_id, message_id, text=None, parse_mode=None,
                 if r_btns:
                     rp_rows.append(rp.buttons(*r_btns))
             
-            is_html = (parse_mode in [ParseMode.HTML, "html", "HTML"]) or any(t in str(text or "") for t in ["<b>", "<i>", "<code>", "<u>", "<pre>", "<a ", "</a>", "</span>"])
+            if parse_mode in [ParseMode.HTML, "html", "HTML"]:
+                is_html = True
+            elif parse_mode in [ParseMode.MARKDOWN, "markdown", "md", "MARKDOWN", "MD"]:
+                is_html = False
+            else:
+                is_html = any(t in str(text or "") for t in ["<b>", "<i>", "<code>", "<u>", "<pre>", "<a ", "</a>", "</span>", "<blockquote"])
             try:
                 parser = HTML(client) if is_html else Markdown(client)
                 res = await parser.parse(str(text or ""))
                 rich_texts = _entities_to_rich(res['message'], res.get('entities') or [])
                 msg = rp.message(rp.para(*rich_texts), *rp_rows)
             except Exception:
-                try:
-                    content_block = rp.html_message(str(text or "")) if is_html else rp.markdown_message(str(text or ""))
-                    msg = rp.message(content_block, *rp_rows)
-                except Exception:
-                    msg = rp.message(rp.para(str(text or "")), *rp_rows)
+                msg = rp.message(rp.para(str(text or "")), *rp_rows)
             
             return await rp.edit(client, chat_id, message_id, msg)
         except Exception as e:

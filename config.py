@@ -1,4 +1,4 @@
-import os, json, asyncio, logging, time, re
+import os, json, asyncio, logging, time, re, html
 try:
     from dotenv import load_dotenv
     load_dotenv()
@@ -1234,9 +1234,10 @@ async def build_user_topic_info(client, target_uid, is_new_ticket=False):
     clean_name = re.sub(r"[\[\]\*\_`]", "", full_name).strip()
     if not clean_name or clean_name in [".", "..", "...", "-", "_", "•", "|", "~"] or len(clean_name) < 2:
         clean_name = f"Student ({target_uid})"
+    safe_name_html = html.escape(clean_name)
 
     username = (tg_user.username if tg_user and tg_user.username else None) or u_data.get("username")
-    uname_str = f"@{username}" if username else "`None`"
+    uname_str = f"@{html.escape(username)}" if username else "<code>None</code>"
     profile_url = f"https://t.me/{username}" if username else f"tg://user?id={target_uid}"
 
     coins = u_data.get("referral_count", 0)
@@ -1245,7 +1246,7 @@ async def build_user_topic_info(client, target_uid, is_new_ticket=False):
     is_blocked = target_uid in DB.get("BLOCKED_USERS", []) or str(target_uid) in DB.get("BLOCKED_USERS", [])
 
     referrer_id = u_data.get("referred_by") or u_data.get("pending_referral")
-    referrer_str = "`Direct / None`"
+    referrer_str = "<code>Direct / None</code>"
     if referrer_id:
         try:
             r_user = await client.get_users(int(referrer_id))
@@ -1256,9 +1257,9 @@ async def build_user_topic_info(client, target_uid, is_new_ticket=False):
             if not r_clean or len(r_clean) < 2 or r_clean in [".", ".."]:
                 r_clean = f"User ({referrer_id})"
             r_url = f"https://t.me/{r_user.username}" if r_user.username else f"tg://user?id={referrer_id}"
-            referrer_str = f"[{r_clean}]({r_url}) (`{referrer_id}`)"
+            referrer_str = f'<a href="{r_url}">{html.escape(r_clean)}</a> (<code>{referrer_id}</code>)'
         except Exception:
-            referrer_str = f"`{referrer_id}`"
+            referrer_str = f"<code>{referrer_id}</code>"
 
     # Parallel membership check across all batches
     all_target_cids = {}
@@ -1293,34 +1294,34 @@ async def build_user_topic_info(client, target_uid, is_new_ticket=False):
     if joined_batches:
         b_lines = []
         for cid_str, bname, btype in joined_batches[:6]:
-            clean_bname = str(bname).replace("[", "").replace("]", "").replace("*", "")
-            b_lines.append(f"• ⚡ **[{btype}]** {clean_bname}")
+            clean_bname = html.escape(str(bname).replace("[", "").replace("]", "").replace("*", ""))
+            b_lines.append(f"• ⚡ <b>[{btype}]</b> {clean_bname}")
         if len(joined_batches) > 6:
-            b_lines.append(f"• _...and {len(joined_batches) - 6} more batches_")
+            b_lines.append(f"• <i>...and {len(joined_batches) - 6} more batches</i>")
         batches_summary = "\n".join(b_lines)
     else:
-        batches_summary = "_Student abhi kisi bhi batch me join nahi hai._"
+        batches_summary = "<i>Student abhi kisi bhi batch me join nahi hai.</i>"
 
-    status_tag = "🔴 **BLOCKED**" if is_blocked else "🟢 **Active Student**"
-    header_title = "🚨 **<u>NEW USER TICKET CREATED</u>**" if is_new_ticket else "👤 **<u>STUDENT PROFILE & SUPPORT SNAPSHOT</u>**"
+    status_tag = "🔴 <b>BLOCKED</b>" if is_blocked else "🟢 <b>Active Student</b>"
+    header_title = "🚨 <b><u>NEW USER TICKET CREATED</u></b>" if is_new_ticket else "👤 <b><u>STUDENT PROFILE &amp; SUPPORT SNAPSHOT</u></b>"
 
     msg_text = (
         f"{header_title}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"👤 **Name:** [{clean_name}]({profile_url})\n"
-        f"🆔 **User ID:** `{target_uid}`\n"
-        f"📛 **Username:** {uname_str}\n"
-        f"🔗 **Profile:** [👉 Click Here to Open Profile]({profile_url})\n"
-        f"💎 **Study Coins:** `{coins} Coins`\n"
-        f"👥 **Total Referrals:** `{total_invited} Students`\n"
-        f"🔗 **Referred By:** {referrer_str}\n"
-        f"🏷️ **Account Tier:** `{tier}`\n"
-        f"🛡️ **Status:** {status_tag}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📚 **JOINED BATCHES ({len(joined_batches)}):**\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f'👤 <b>Name:</b> <a href="{profile_url}">{safe_name_html}</a>\n'
+        f"🆔 <b>User ID:</b> <code>{target_uid}</code>\n"
+        f"📛 <b>Username:</b> {uname_str}\n"
+        f'🔗 <b>Profile:</b> <a href="{profile_url}">👉 Click Here to Open Profile</a>\n'
+        f"💎 <b>Study Coins:</b> <code>{coins} Coins</code>\n"
+        f"👥 <b>Total Referrals:</b> <code>{total_invited} Students</code>\n"
+        f"🔗 <b>Referred By:</b> {referrer_str}\n"
+        f"🏷️ <b>Account Tier:</b> <code>{html.escape(tier)}</code>\n"
+        f"🛡️ <b>Status:</b> {status_tag}\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"📚 <b>JOINED BATCHES ({len(joined_batches)}):</b>\n"
         f"{batches_summary}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"💡 _Niche button se student ka profile open karein, data download ya coins gift karein:_"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💡 <i>Niche button se student ka profile open karein, data download ya coins gift karein:</i>"
     )
 
     block_btn_text = "🟢 Unblock Student" if is_blocked else "🚫 Block Student"
@@ -1580,7 +1581,7 @@ async def get_or_create_topic(user, client, is_retry=False):
                 text=pin_text,
                 reply_markup=kb,
                 message_thread_id=topic_id,
-                parse_mode=ParseMode.MARKDOWN
+                parse_mode=ParseMode.HTML
             )
             try:
                 await client.pin_chat_message(

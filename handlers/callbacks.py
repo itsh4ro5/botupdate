@@ -334,7 +334,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             try:
                 from config import build_user_topic_info
                 summary_text, kb, _ = await build_user_topic_info(client, target)
-                await q.edit_message_text(summary_text, reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
+                await q.edit_message_text(summary_text, reply_markup=kb, parse_mode=ParseMode.HTML)
             except Exception:
                 pass
 
@@ -352,7 +352,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             try:
                 from config import build_user_topic_info
                 summary_text, kb, _ = await build_user_topic_info(client, target)
-                await q.edit_message_text(summary_text, reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
+                await q.edit_message_text(summary_text, reply_markup=kb, parse_mode=ParseMode.HTML)
             except Exception:
                 pass
         elif data == "dash_stats":
@@ -2275,11 +2275,14 @@ async def general_callback(client: Client, q: CallbackQuery):
 
                 topic_id = await get_or_create_topic(q.from_user, client)
                 if topic_id:
-                    user_link = f'<a href="tg://user?id={q.from_user.id}">{q.from_user.first_name or "User"}</a>'
+                    import html as _html
+                    safe_req_name = _html.escape(q.from_user.first_name or "User")
+                    safe_bname = _html.escape(str(bname))
+                    user_link = f'<a href="tg://user?id={q.from_user.id}">{safe_req_name}</a>'
                     notification_text = (
                         f"📩 <b>NEW REQUEST</b>\n"
                         f"👤 User: {user_link}\n"
-                        f"📦 Batch: <b>{bname}</b>\n"
+                        f"📦 Batch: <b>{safe_bname}</b>\n"
                         f"🔗 Link: {l.invite_link}\n\n"
                         f"⚡ <b>Action:</b>\n"
                         f"/demo {l.invite_link}\n"

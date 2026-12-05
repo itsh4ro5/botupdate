@@ -718,7 +718,7 @@ async def main_message_handler(client: Client, message: Message, is_retry=False)
                 try:
                     from config import build_user_topic_info
                     summary_text, kb, _ = await build_user_topic_info(client, target_uid)
-                    await loading_msg.edit_text(summary_text, reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
+                    await loading_msg.edit_text(summary_text, reply_markup=kb, parse_mode=ParseMode.HTML)
                 except Exception as err:
                     await loading_msg.edit_text(f"❌ Error fetching student details: `{err}`")
                 return
