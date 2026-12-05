@@ -332,9 +332,8 @@ async def general_callback(client: Client, q: CallbackQuery):
                 await save_data_async()
             await q.answer(f"🚫 User {target} blocked!", show_alert=True)
             try:
-                from config import build_user_topic_info
-                summary_text, kb, _ = await build_user_topic_info(client, target)
-                await q.edit_message_text(summary_text, reply_markup=kb, parse_mode=ParseMode.HTML)
+                from config import send_topic_info_card
+                await send_topic_info_card(client, q.message.chat.id, target, edit_message=q.message)
             except Exception:
                 pass
 
@@ -350,11 +349,53 @@ async def general_callback(client: Client, q: CallbackQuery):
             await save_data_async()
             await q.answer(f"🟢 User {target} unblocked!", show_alert=True)
             try:
-                from config import build_user_topic_info
-                summary_text, kb, _ = await build_user_topic_info(client, target)
-                await q.edit_message_text(summary_text, reply_markup=kb, parse_mode=ParseMode.HTML)
+                from config import send_topic_info_card
+                await send_topic_info_card(client, q.message.chat.id, target, edit_message=q.message)
             except Exception:
                 pass
+
+        elif data.startswith("t_open_prof_"):
+            if not is_admin(uid):
+                return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
+            target = int(data.replace("t_open_prof_", ""))
+            await q.answer("🔍 Fetching user profile diagnostics...", show_alert=False)
+            topic_id = getattr(q.message, "message_thread_id", None) or getattr(q.message, "reply_to_top_message_id", None)
+            try:
+                import html as _html
+                tg_u = await client.get_users(target)
+                tg_chat = None
+                try:
+                    tg_chat = await client.get_chat(target)
+                except Exception:
+                    pass
+                full_name = f"{tg_u.first_name or ''} {tg_u.last_name or ''}".strip() or f"Student {target}"
+                bio = getattr(tg_chat, "bio", None) or "No Bio / Hidden"
+                status = str(getattr(tg_u, "status", "Unknown")).split(".")[-1]
+                dc_id = getattr(tg_u, "dc_id", None) or "Unknown"
+                is_prem = "✅ Yes" if getattr(tg_u, "is_premium", False) else "No"
+                is_scam = "🚨 YES" if getattr(tg_u, "is_scam", False) or getattr(tg_u, "is_fake", False) else "🟢 Clean"
+                is_del = "⚠️ DELETED" if getattr(tg_u, "is_deleted", False) else "Active"
+                info_msg = (
+                    f"🕵️ <b>LIVE PROFILE DIAGNOSTICS (Privacy Fallback)</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"⚠️ <i>Is user ne Telegram Privacy (Forwarded Messages = Nobody) enable ki hai, isliye direct profile button restricted hai.</i>\n\n"
+                    f'👤 <b>Name:</b> <a href="tg://user?id={target}">{_html.escape(full_name)}</a>\n'
+                    f"🆔 <b>User ID:</b> <code>{target}</code>\n"
+                    f"📱 <b>DC ID:</b> <code>DC{dc_id}</code>  |  ⭐ <b>Premium:</b> {is_prem}\n"
+                    f"🕒 <b>Last Seen:</b> <code>{_html.escape(status)}</code>\n"
+                    f"🛡️ <b>Trust Flag:</b> {is_scam} ({is_del})\n"
+                    f"📝 <b>Bio:</b> <i>{_html.escape(str(bio)[:200])}</i>\n\n"
+                    f'👉 <a href="tg://user?id={target}">Open Mention</a>  |  '
+                    f'<a href="tg://openmessage?user_id={target}">💬 Try Direct Chat</a>'
+                )
+                await client.send_message(
+                    q.message.chat.id,
+                    info_msg,
+                    message_thread_id=topic_id,
+                    parse_mode=ParseMode.HTML,
+                )
+            except Exception as ex:
+                await q.message.reply_text(f"❌ Profile fetch error: `{ex}`")
         elif data == "dash_stats":
             await q.answer("Generating Stats...")
             await cmd_stats(client, q.message)

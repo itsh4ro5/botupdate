@@ -1210,7 +1210,7 @@ async def refresh_peer_cache(client, chat_id):
         logger.error(f"  Native peer refresh failed for {chat_id}: {e}")
         return False
 
-async def build_user_topic_info(client, target_uid, is_new_ticket=False):
+async def build_user_topic_info(client, target_uid, is_new_ticket=False, use_profile_btn=True):
     """
     Returns (summary_text, reply_markup, joined_batches_list) for a student inside a support topic.
     Performs fast parallel membership checking with caching.
@@ -1326,9 +1326,16 @@ async def build_user_topic_info(client, target_uid, is_new_ticket=False):
 
     block_btn_text = "🟢 Unblock Student" if is_blocked else "🚫 Block Student"
     block_cb = f"t_unblock_{target_uid}" if is_blocked else f"t_block_{target_uid}"
+    if username:
+        profile_btn = InlineKeyboardButton("👤 Open Student Profile", url=f"https://t.me/{username}")
+    elif use_profile_btn:
+        profile_btn = InlineKeyboardButton("👤 Open Student Profile", user_id=target_uid)
+    else:
+        profile_btn = InlineKeyboardButton("👤 Open Student Profile", callback_data=f"t_open_prof_{target_uid}")
+
     kb = InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("👤 Open Student Profile", url=profile_url),
+            profile_btn,
             InlineKeyboardButton("📄 Download Data (.txt)", callback_data=f"t_user_txt_{target_uid}")
         ],
         [
@@ -1338,6 +1345,38 @@ async def build_user_topic_info(client, target_uid, is_new_ticket=False):
     ])
 
     return msg_text, kb, joined_batches
+
+
+async def send_topic_info_card(client, chat_id, target_uid, topic_id=None, is_new_ticket=False, edit_message=None):
+    """
+    Sends or edits the student topic card, using native user_id profile button when available
+    and automatically falling back to callback lookup if user privacy restricts user_id buttons.
+    """
+    summary_text, kb, joined = await build_user_topic_info(client, target_uid, is_new_ticket=is_new_ticket, use_profile_btn=True)
+    try:
+        if edit_message is not None:
+            return await edit_message.edit_text(summary_text, reply_markup=kb, parse_mode=ParseMode.HTML)
+        return await client.send_message(
+            chat_id=int(chat_id),
+            text=summary_text,
+            reply_markup=kb,
+            message_thread_id=topic_id,
+            parse_mode=ParseMode.HTML,
+        )
+    except Exception as e:
+        err_up = str(e).upper()
+        if any(k in err_up for k in ["BUTTON_USER_PRIVACY_RESTRICTED", "BUTTON_USER_INVALID", "PEER_ID_INVALID", "USER_ID_INVALID", "URL_INVALID"]):
+            summary_text, kb_fb, joined = await build_user_topic_info(client, target_uid, is_new_ticket=is_new_ticket, use_profile_btn=False)
+            if edit_message is not None:
+                return await edit_message.edit_text(summary_text, reply_markup=kb_fb, parse_mode=ParseMode.HTML)
+            return await client.send_message(
+                chat_id=int(chat_id),
+                text=summary_text,
+                reply_markup=kb_fb,
+                message_thread_id=topic_id,
+                parse_mode=ParseMode.HTML,
+            )
+        raise
 
 
 async def generate_user_txt_file(client, target_uid):
@@ -1573,15 +1612,12 @@ async def get_or_create_topic(user, client, is_retry=False):
         
         # --- NEW TICKET PINNED MESSAGE (RICHEST FIRST MESSAGE & PINNED) ---
         try:
-            summary_text, kb, _ = await build_user_topic_info(client, user.id, is_new_ticket=True)
-            pin_text = summary_text
-            
-            sent_msg = await client.send_message(
-                chat_id=int(SUPPORT_GROUP_ID),
-                text=pin_text,
-                reply_markup=kb,
-                message_thread_id=topic_id,
-                parse_mode=ParseMode.HTML
+            sent_msg = await send_topic_info_card(
+                client,
+                int(SUPPORT_GROUP_ID),
+                user.id,
+                topic_id=topic_id,
+                is_new_ticket=True,
             )
             try:
                 await client.pin_chat_message(

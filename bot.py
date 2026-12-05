@@ -150,6 +150,32 @@ _old_send = pyrogram.Client.send_message
 _old_edit = pyrogram.Client.edit_message_text
 _old_reply = pyrogram.types.Message.reply_text
 
+def _style_inline_markup(reply_markup):
+    """Apply native Telegram ButtonStyle colors to InlineKeyboardMarkup without stripping user_id/url/callbacks."""
+    if not reply_markup or not hasattr(reply_markup, "inline_keyboard") or not reply_markup.inline_keyboard:
+        return reply_markup
+    try:
+        styled_rows = []
+        for row in reply_markup.inline_keyboard:
+            new_row = []
+            for b in row:
+                cur_style = getattr(b, "style", ButtonStyle.DEFAULT)
+                if cur_style == ButtonStyle.LINK:
+                    # Native KeyboardButtonStyle does not support ButtonStyle.LINK
+                    b.style = ButtonStyle.DEFAULT
+                elif cur_style == ButtonStyle.DEFAULT or cur_style is None:
+                    t_lower = str(getattr(b, "text", "")).lower()
+                    if any(x in t_lower for x in ["delete", "cancel", "remove", "ban", "❌", "🗑", "🛑", "🚫", "hard delete", "empty batch", "close"]):
+                        b.style = ButtonStyle.DANGER
+                    elif any(x in t_lower for x in ["confirm", "yes", "save", "add", "✅", "➕", "success", "join", "free", "paid", "special", "🎁", "🚀", "i read & accept", "generate link"]):
+                        b.style = ButtonStyle.SUCCESS
+                new_row.append(b)
+            if new_row:
+                styled_rows.append(new_row)
+        return pyrogram.types.InlineKeyboardMarkup(styled_rows)
+    except Exception:
+        return reply_markup
+
 async def _patched_send(client, chat_id, text=None, parse_mode=None, reply_markup=None, **kwargs):
     # Convert deprecated reply_to_message_id to modern reply_parameters
     if "reply_to_message_id" in kwargs and kwargs["reply_to_message_id"] and "reply_parameters" not in kwargs:
@@ -161,68 +187,11 @@ async def _patched_send(client, chat_id, text=None, parse_mode=None, reply_marku
     if "rich_message" in kwargs:
         return await _old_send(client, chat_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
 
-    # In private user chats (chat_id > 0), always use native send_message so text & buttons render immediately on Telegram
-    try:
-        if int(chat_id) > 0:
-            return await _old_send(client, chat_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
-    except Exception:
-        pass
-
-    # If any button is a Telegram WebApp button, preserve native Pyrogram markup
+    # Apply native Telegram KeyboardButtonStyle colors directly to InlineKeyboardMarkup
+    # Using native _old_send ensures tg://user?id= InputMessageEntityMentionName, user_id buttons, and monospace code always work cleanly.
     if reply_markup and hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard:
-        if any(getattr(b, "web_app", None) is not None for row in reply_markup.inline_keyboard for b in row):
-            return await _old_send(client, chat_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
+        reply_markup = _style_inline_markup(reply_markup)
 
-    if reply_markup and hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard:
-        try:
-            rp_rows = []
-            for row in reply_markup.inline_keyboard:
-                r_btns = []
-                for b in row:
-                    t_lower = b.text.lower()
-                    if any(x in t_lower for x in ["delete", "cancel", "remove", "ban", "❌", "🗑", "🛑", "🚫", "hard delete", "empty batch", "close"]):
-                        style = rp.Style.DANGER
-                    elif any(x in t_lower for x in ["confirm", "yes", "save", "add", "✅", "➕", "success", "join", "free", "paid", "special", "🎁", "🚀", "i read & accept", "generate link"]):
-                        style = rp.Style.SUCCESS
-                    else:
-                        style = rp.Style.DEFAULT
-                    
-                    if getattr(b, "url", None):
-                        r_btns.append(rp.url_btn(b.text, b.url, style=style))
-                    elif getattr(b, "callback_data", None):
-                        r_btns.append(rp.btn(b.text, b.callback_data, style=style))
-                    elif getattr(b, "switch_inline_query", None) is not None:
-                        r_btns.append(rp.switch_inline_btn(b.text, b.switch_inline_query, style=style))
-                    else:
-                        r_btns.append(rp.btn(b.text, "noop", style=style))
-                if r_btns:
-                    rp_rows.append(rp.buttons(*r_btns))
-            
-            if parse_mode in [ParseMode.HTML, "html", "HTML"]:
-                is_html = True
-            elif parse_mode in [ParseMode.MARKDOWN, "markdown", "md", "MARKDOWN", "MD"]:
-                is_html = False
-            else:
-                is_html = any(t in str(text or "") for t in ["<b>", "<i>", "<code>", "<u>", "<pre>", "<a ", "</a>", "</span>", "<blockquote"])
-            try:
-                parser = HTML(client) if is_html else Markdown(client)
-                res = await parser.parse(str(text or ""))
-                rich_texts = _entities_to_rich(res['message'], res.get('entities') or [])
-                msg = rp.message(rp.para(*rich_texts), *rp_rows)
-            except Exception:
-                msg = rp.message(rp.para(str(text or "")), *rp_rows)
-            
-            safe_kwargs = {k:v for k,v in kwargs.items() if k in ['disable_notification', 'protect_content', 'message_thread_id']}
-            if 'reply_parameters' in kwargs and kwargs['reply_parameters']:
-                safe_kwargs['reply_parameters'] = kwargs['reply_parameters']
-            elif 'reply_to_message_id' in kwargs and kwargs['reply_to_message_id']:
-                try:
-                    safe_kwargs['reply_parameters'] = pyrogram.types.ReplyParameters(message_id=int(kwargs['reply_to_message_id']))
-                except Exception:
-                    pass
-            return await client.send_rich_message(chat_id, rich_message=msg, **safe_kwargs)
-        except Exception:
-            return await _old_send(client, chat_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
     return await _old_send(client, chat_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
 
 async def _patched_edit(client, chat_id, message_id, text=None, parse_mode=None, reply_markup=None, **kwargs):
@@ -234,69 +203,9 @@ async def _patched_edit(client, chat_id, message_id, text=None, parse_mode=None,
                 return True
             raise
 
-    # In private user chats (chat_id > 0), if it's standard text/markup, use native edit_message_text
-    try:
-        if int(chat_id) > 0:
-            return await _old_edit(client, chat_id, message_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
-    except Exception:
-        pass
-
     if reply_markup and hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard:
-        if any(getattr(b, "web_app", None) is not None for row in reply_markup.inline_keyboard for b in row):
-            try:
-                return await _old_edit(client, chat_id, message_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
-            except Exception as e:
-                if "MESSAGE_NOT_MODIFIED" in str(e) or e.__class__.__name__ == "MessageNotModified":
-                    return True
-                raise
-        try:
-            rp_rows = []
-            for row in reply_markup.inline_keyboard:
-                r_btns = []
-                for b in row:
-                    t_lower = b.text.lower()
-                    if any(x in t_lower for x in ["delete", "cancel", "remove", "ban", "❌", "🗑", "🛑", "🚫", "hard delete", "empty batch", "close"]):
-                        style = rp.Style.DANGER
-                    elif any(x in t_lower for x in ["confirm", "yes", "save", "add", "✅", "➕", "success", "join", "free", "paid", "special", "🎁", "🚀", "i read & accept", "generate link"]):
-                        style = rp.Style.SUCCESS
-                    else:
-                        style = rp.Style.DEFAULT
-                    
-                    if getattr(b, "url", None):
-                        r_btns.append(rp.url_btn(b.text, b.url, style=style))
-                    elif getattr(b, "callback_data", None):
-                        r_btns.append(rp.btn(b.text, b.callback_data, style=style))
-                    elif getattr(b, "switch_inline_query", None) is not None:
-                        r_btns.append(rp.switch_inline_btn(b.text, b.switch_inline_query, style=style))
-                    else:
-                        r_btns.append(rp.btn(b.text, "noop", style=style))
-                if r_btns:
-                    rp_rows.append(rp.buttons(*r_btns))
-            
-            if parse_mode in [ParseMode.HTML, "html", "HTML"]:
-                is_html = True
-            elif parse_mode in [ParseMode.MARKDOWN, "markdown", "md", "MARKDOWN", "MD"]:
-                is_html = False
-            else:
-                is_html = any(t in str(text or "") for t in ["<b>", "<i>", "<code>", "<u>", "<pre>", "<a ", "</a>", "</span>", "<blockquote"])
-            try:
-                parser = HTML(client) if is_html else Markdown(client)
-                res = await parser.parse(str(text or ""))
-                rich_texts = _entities_to_rich(res['message'], res.get('entities') or [])
-                msg = rp.message(rp.para(*rich_texts), *rp_rows)
-            except Exception:
-                msg = rp.message(rp.para(str(text or "")), *rp_rows)
-            
-            return await rp.edit(client, chat_id, message_id, msg)
-        except Exception as e:
-            if "MESSAGE_NOT_MODIFIED" in str(e) or e.__class__.__name__ == "MessageNotModified":
-                return True
-            try:
-                return await _old_edit(client, chat_id, message_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
-            except Exception as e2:
-                if "MESSAGE_NOT_MODIFIED" in str(e2) or e2.__class__.__name__ == "MessageNotModified":
-                    return True
-                raise
+        reply_markup = _style_inline_markup(reply_markup)
+
     try:
         return await _old_edit(client, chat_id, message_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
     except Exception as e:

@@ -716,9 +716,8 @@ async def main_message_handler(client: Client, message: Message, is_retry=False)
             if cmd_name in ["info", "user", "userinfo", "status", "details", "check", "profile"]:
                 loading_msg = await message.reply_text("🔍 _Fetching student profile & batch membership..._", parse_mode=ParseMode.MARKDOWN)
                 try:
-                    from config import build_user_topic_info
-                    summary_text, kb, _ = await build_user_topic_info(client, target_uid)
-                    await loading_msg.edit_text(summary_text, reply_markup=kb, parse_mode=ParseMode.HTML)
+                    from config import send_topic_info_card
+                    await send_topic_info_card(client, int(SUPPORT_GROUP_ID), target_uid, edit_message=loading_msg)
                 except Exception as err:
                     await loading_msg.edit_text(f"❌ Error fetching student details: `{err}`")
                 return
