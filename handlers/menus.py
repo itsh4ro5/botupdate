@@ -87,22 +87,27 @@ async def cmd_start(client: Client, message: Message):
 
 async def cmd_webapp(client: Client, message: Message):
     uid = message.from_user.id if message.from_user else message.chat.id
-    if not is_admin(uid):
+    if not is_admin(uid) and not config.is_tester(uid):
         return await message.reply_text("🔒 **Study Portal abhi private maintenance me hai.**", parse_mode=ParseMode.MARKDOWN)
 
     url = getattr(config, "WEB_APP_URL", "") or "https://itsh4r01-user-manager.hf.space"
     direct_app_url = f"{url}?uid={uid}"
     
     kb = [
-        [InlineKeyboardButton("🚀 Launch Staff Mini App (TWA)", web_app=WebAppInfo(url=direct_app_url))],
+        [InlineKeyboardButton("🚀 Launch Mini App (TWA)", web_app=WebAppInfo(url=direct_app_url))],
         [InlineKeyboardButton("🌐 Open in Web Browser", url=direct_app_url)]
     ]
-    role_text = "👑 **Owner Console**" if str(uid) == str(config.OWNER_ID) else "⚡ **Admin Desk**"
+    if str(uid) == str(config.OWNER_ID):
+        role_text = "👑 **Owner Console**"
+    elif is_admin(uid):
+        role_text = "⚡ **Admin Desk**"
+    else:
+        role_text = "🧪 **Authorized Tester Portal**"
     await message.reply_text(
-        f"📱 **Staff Control Portal**\n"
+        f"📱 **Study & Control Portal**\n"
         f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
         f"Detected Role: {role_text}\n\n"
-        f"👇 *Staff portal open karne ke liye niche tap karein:*",
+        f"👇 *Portal open karne ke liye niche tap karein:*",
         reply_markup=InlineKeyboardMarkup(kb),
         parse_mode=ParseMode.MARKDOWN
     )
@@ -377,6 +382,7 @@ def build_security_panel_msg():
     paid_locked = DB.get('PAID_LOCKED', False)
     testbot_locked = DB.get('TEST_BOT_LOCKED', False)
     maint_mode = DB.get('MAINTENANCE_MODE', False)
+    tester_count = len(DB.get("TESTER_IDS", []))
 
     lockdown_btn = rp.btn(
         f"🔐 Lockdown: {'🔴 ON' if not new_users else '🟢 OFF'}",
@@ -403,6 +409,11 @@ def build_security_panel_msg():
         "toggle_maintenance",
         style=rp.Style.DANGER if maint_mode else rp.Style.SUCCESS
     )
+    testers_btn = rp.btn(
+        f"🧪 Test Users ({tester_count})",
+        "sec_testers",
+        style=rp.Style.PRIMARY
+    )
 
     return rp.message(
         rp.heading("🔒 Security & Access Control"),
@@ -413,11 +424,12 @@ def build_security_panel_msg():
             rp.bold("• "), "🆓 ", rp.bold("Free Batches"), " — ", rp.italic("Free batches section ko instant lock/unlock karein\n\n"),
             rp.bold("• "), "💰 ", rp.bold("Paid Batches"), " — ", rp.italic("Paid courses catalog ko lock/unlock karein\n\n"),
             rp.bold("• "), "🤖 ", rp.bold("Test Bot"), " — ", rp.italic("Practice test bot access toggle karein\n\n"),
-            rp.bold("• "), "🛠️ ", rp.bold("Maintenance"), " — ", rp.italic("Server update ke waqt users ko temporarily block karein")
+            rp.bold("• "), "🛠️ ", rp.bold("Maintenance"), " — ", rp.italic("ON karne par sabhi regular users ko har button, command & text par 'Under Maintenance' pop-up aayega\n\n"),
+            rp.bold("• "), "🧪 ", rp.bold("Test Users"), " — ", rp.italic("Maintenance Mode me sirf Authorized Test Users & Staff freely bot aur WebApp use kar sakte hain")
         ]),
         rp.buttons(lockdown_btn, free_btn),
         rp.buttons(paid_btn, testbot_btn),
-        rp.buttons(maint_btn),
+        rp.buttons(maint_btn, testers_btn),
         rp.buttons(rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DANGER))
     )
 
@@ -436,7 +448,7 @@ def build_database_panel_msg():
             rp.bold("• "), "📋 ", rp.bold("Active Vouchers"), " — ", rp.italic("Sabhi active redeem codes ki list dekhein\n\n"),
             rp.bold("• "), "🎁 ", rp.bold("Gift Coin"), " — ", rp.italic("User ke wallet me free coins credit karein\n\n"),
             rp.bold("• "), "🚫 ", rp.bold("Ban / Unban"), " — ", rp.italic("User access control manage karein\n\n"),
-            rp.bold("• "), "🧪 ", rp.bold("Authorized Testers"), " — ", rp.italic("WebApp Maintenance Mode bypass ke liye tester IDs manage karein\n\n"),
+            rp.bold("• "), "🧪 ", rp.bold("Authorized Testers"), " — ", rp.italic("Bot & WebApp Maintenance Mode bypass ke liye Test User IDs manage karein\n\n"),
             rp.bold("• "), "📋 ", rp.bold("Request Batches"), " — ", rp.italic("User-requested batches ki complete checklist aur interactive status dekhein\n\n"),
             rp.bold("• "), "🗂️ ", rp.bold("Topic Arrangement"), " — ", rp.italic("Source channel se files caption ke Topic tag ke hisab se destination supergroup ke topics me auto-sort karein\n\n"),
             rp.bold("• "), "☢️ ", rp.bold("Hard Delete User"), " — ", rp.italic("User ka saara record database se delete karein")
@@ -473,28 +485,40 @@ def build_database_panel_msg():
     )
 
 
-def build_testers_panel_msg():
+def build_testers_panel_msg(back_cb="dash_db"):
     testers = DB.get("TESTER_IDS", [])
+    user_db = DB.get("USER_DATA", {})
     if testers:
-        t_list = "\n".join([f"• `{uid}`" for uid in testers])
+        lines = []
+        for t_uid in testers:
+            u_rec = user_db.get(t_uid) or user_db.get(str(t_uid)) or {}
+            u_name = u_rec.get("name")
+            if u_name:
+                lines.append(f"• `{t_uid}` ({u_name})")
+            else:
+                lines.append(f"• `{t_uid}`")
+        t_list = "\n".join(lines)
     else:
-        t_list = "*(Abhi koi authorized tester add nahi hai)*"
+        t_list = "*(Abhi koi authorized test user add nahi hai)*"
+    back_label = "🔙 Back to Security" if back_cb == "dash_locks" else "🔙 Back to Database Tools"
+    maint_status = "🔴 ACTIVE" if DB.get("MAINTENANCE_MODE", False) else "🟢 OFF"
     return rp.message(
-        rp.heading("🧪 Authorized Testers Management"),
+        rp.heading("🧪 Authorized Test Users"),
+        rp.para("Maintenance Mode: ", rp.bold(maint_status)),
         rp.divider(),
         rp.expandable_quote([
-            rp.bold("📌 Authorized Testers Info:\n\n"),
-            "In sabhi users ko WebApp me **Maintenance Mode** bypass karke test karne ki poori permission milti hai.\n\n",
-            rp.bold(f"📋 Total Active Testers ({len(testers)}):\n"),
+            rp.bold("📌 Test Users Info:\n\n"),
+            "In sabhi **Test Users** ko **Telegram Bot (har command, button & text)** aur **WebApp** me **Maintenance Mode ON** hone par bhi 100% freely use karne ki full permission milti hai!\n\n",
+            rp.bold(f"📋 Total Active Test Users ({len(testers)}):\n"),
             t_list,
             "\n\n",
-            rp.italic("Use the buttons below to add or remove Telegram user IDs:")
+            rp.italic("Neeche buttons se User ID ya @username ke zariye Test User add/remove karein:")
         ]),
         rp.buttons(
-            rp.btn("➕ Add Tester", "input_addtester", style=rp.Style.SUCCESS),
-            rp.btn("🗑️ Remove Tester", "input_deltester", style=rp.Style.DANGER)
+            rp.btn("➕ Add Test User", "input_addtester", style=rp.Style.SUCCESS),
+            rp.btn("🗑️ Remove Test User", "input_deltester", style=rp.Style.DANGER)
         ),
-        rp.buttons(rp.btn("🔙 Back to Database Tools", "dash_db", style=rp.Style.DANGER))
+        rp.buttons(rp.btn(back_label, back_cb, style=rp.Style.DANGER))
     )
 
 
@@ -974,6 +998,22 @@ async def start(client: Client, message: Message):
 async def start_from_cb(client: Client, q: CallbackQuery):
     user = q.from_user
     user_key = user.id if user.id in DB.get("USER_DATA", {}) else (str(user.id) if str(user.id) in DB.get("USER_DATA", {}) else user.id)
+    if user_key not in DB.setdefault("USER_DATA", {}):
+        DB["USER_DATA"][user_key] = {
+            "name": f"{user.first_name or ''} {user.last_name or ''}".strip(),
+            "username": user.username,
+            "joined_at": time.time(),
+            "demos": {},
+            "tnc_accepted": False,
+            "unlocked_batches": [],
+            "referral_count": 0,
+            "total_invited": 0,
+        }
+        await save_data_async()
+        try:
+            await get_or_create_topic(user, client)
+        except Exception:
+            pass
     await set_role_based_commands(user.id, client)
     
     if str(user.id) == str(OWNER_ID):

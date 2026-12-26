@@ -498,8 +498,8 @@ async def main_message_handler(client: Client, message: Message, is_retry=False)
 
     # 1. USER -> ADMIN
     if chat.type == ChatType.PRIVATE:
-        if DB.get("MAINTENANCE_MODE", False) and not is_admin(user.id):
-            return await message.reply_text("🛠 **Under Maintenance.**")
+        if config.is_maintenance_active() and not config.can_bypass_maintenance(user.id):
+            return await send_maintenance_notice(client, message)
 
         text_query = (message.text or message.caption or "").strip()
         matching_batches = []
@@ -568,7 +568,6 @@ async def main_message_handler(client: Client, message: Message, is_retry=False)
             if isinstance(e, (PeerIdInvalid,)) or "peer" in err_str and "invalid" in err_str:
                 if not is_retry:
                     try:
-                        import config
                         await config.refresh_peer_cache(client, SUPPORT_GROUP_ID)
                         return await main_message_handler(client, message, is_retry=True)
                     except Exception:

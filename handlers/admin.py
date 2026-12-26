@@ -96,21 +96,58 @@ async def cmd_del_admin(client: Client, message: Message):
         await message.reply_text(f"  Error removing admin: {e}")
 
 
+async def _resolve_user_tokens(client: Client, raw_tokens: list[str]) -> tuple[list[int], list[str]]:
+    resolved_ids, errors = [], []
+    for tok in raw_tokens:
+        for part in re.split(r"[,\s]+", tok.strip()):
+            p = part.strip()
+            if not p:
+                continue
+            if p.lstrip("-").isdigit():
+                resolved_ids.append(int(p))
+            else:
+                try:
+                    u = await client.get_users(p.lstrip("@"))
+                    resolved_ids.append(int(u.id))
+                except Exception as ex:
+                    errors.append(f"`{p}` ({ex})")
+    return list(dict.fromkeys(resolved_ids)), errors
+
+
 async def cmd_add_tester(client: Client, message: Message):
     if not is_owner_msg(message):
         return
     args = get_args(message)
     if not args:
-        return await message.reply_text("🧪 Usage: /addtester <user_id>")
+        return await message.reply_text("🧪 **Usage:** `/addtester <user_id or @username>`", parse_mode=ParseMode.MARKDOWN)
     try:
-        new_tester = int(args[0])
+        resolved_ids, errors = await _resolve_user_tokens(client, args)
+        if not resolved_ids:
+            return await message.reply_text(
+                f"❌ Valid User ID ya @username nahi mila.\nErrors: {', '.join(errors) if errors else 'Invalid input'}",
+                parse_mode=ParseMode.MARKDOWN
+            )
         testers = DB.setdefault("TESTER_IDS", [])
-        if new_tester not in testers:
-            testers.append(new_tester)
+        existing_strs = {str(x).strip() for x in testers}
+        added, already = [], []
+        for new_tester in resolved_ids:
+            if str(new_tester) not in existing_strs:
+                testers.append(new_tester)
+                existing_strs.add(str(new_tester))
+                added.append(f"`{new_tester}`")
+            else:
+                already.append(f"`{new_tester}`")
+        if added:
             await save_data_async()
-            await message.reply_text(f"✅ User `{new_tester}` added as Authorized Tester (Can bypass Maintenance Mode).", parse_mode=ParseMode.MARKDOWN)
-        else:
-            await message.reply_text(f"ℹ️ User `{new_tester}` is already an Authorized Tester.", parse_mode=ParseMode.MARKDOWN)
+        lines = []
+        if added:
+            lines.append(f"✅ **Added Test User(s):** {', '.join(added)}\n*(Inko Maintenance Mode me bhi poore Bot & WebApp ki full access mil gayi hai!)*")
+        if already:
+            lines.append(f"ℹ️ **Already Test User(s):** {', '.join(already)}")
+        if errors:
+            lines.append(f"⚠️ **Could not resolve:** {', '.join(errors)}")
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🧪 Open Test Users Panel", callback_data="sec_testers")]])
+        await message.reply_text("\n\n".join(lines), reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
     except Exception as e:
         await message.reply_text(f"❌ Error adding tester: {e}")
 
@@ -120,16 +157,30 @@ async def cmd_del_tester(client: Client, message: Message):
         return
     args = get_args(message)
     if not args:
-        return await message.reply_text("🧪 Usage: /deltester <user_id>")
+        return await message.reply_text("🧪 **Usage:** `/deltester <user_id or @username>`", parse_mode=ParseMode.MARKDOWN)
     try:
-        target = int(args[0])
+        resolved_ids, errors = await _resolve_user_tokens(client, args)
         testers = DB.setdefault("TESTER_IDS", [])
-        if target in testers:
-            testers.remove(target)
+        removed, missing = [], []
+        for target in resolved_ids:
+            matched = [x for x in testers if x == target or str(x).strip() == str(target)]
+            if matched:
+                for m in matched:
+                    testers.remove(m)
+                removed.append(f"`{target}`")
+            else:
+                missing.append(f"`{target}`")
+        if removed:
             await save_data_async()
-            await message.reply_text(f"🗑️ User `{target}` removed from Authorized Testers.", parse_mode=ParseMode.MARKDOWN)
-        else:
-            await message.reply_text("ℹ️ User is not in Testers list.")
+        lines = []
+        if removed:
+            lines.append(f"🗑️ **Removed Test User(s):** {', '.join(removed)}")
+        if missing:
+            lines.append(f"ℹ️ **Not in Testers list:** {', '.join(missing)}")
+        if errors:
+            lines.append(f"⚠️ **Could not resolve:** {', '.join(errors)}")
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🧪 Open Test Users Panel", callback_data="sec_testers")]])
+        await message.reply_text("\n\n".join(lines) or "ℹ️ Koi valid input nahi mila.", reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
     except Exception as e:
         await message.reply_text(f"❌ Error removing tester: {e}")
 
@@ -138,10 +189,26 @@ async def cmd_testers(client: Client, message: Message):
     if not is_owner_msg(message):
         return
     testers = DB.get("TESTER_IDS", [])
+    user_db = DB.get("USER_DATA", {})
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton("🧪 Manage Test Users", callback_data="sec_testers")]])
     if not testers:
-        return await message.reply_text("🧪 No authorized testers configured yet.\nUse `/addtester <user_id>` to add one.")
-    t_list = "\n".join([f"• `{uid}`" for uid in testers])
-    await message.reply_text(f"🧪 **Authorized Testers List ({len(testers)}):**\n\n{t_list}\n\n*Testers have full bypass access when Maintenance Mode is ON.*", parse_mode=ParseMode.MARKDOWN)
+        return await message.reply_text(
+            "🧪 Koi Test User configured nahi hai.\nUse `/addtester <user_id or @username>` or click below:",
+            reply_markup=kb,
+            parse_mode=ParseMode.MARKDOWN
+        )
+    t_lines = []
+    for uid in testers:
+        u_rec = user_db.get(uid) or user_db.get(str(uid)) or {}
+        u_name = u_rec.get("name")
+        t_lines.append(f"• `{uid}`" + (f" ({u_name})" if u_name else ""))
+    t_list = "\n".join(t_lines)
+    await message.reply_text(
+        f"🧪 **Authorized Test Users ({len(testers)}):**\n\n{t_list}\n\n"
+        "*Test Users have full unrestricted access to Bot & WebApp even when Maintenance Mode is ON.*",
+        reply_markup=kb,
+        parse_mode=ParseMode.MARKDOWN
+    )
 
 
 async def cmd_deluser(client: Client, message: Message):
@@ -726,13 +793,28 @@ async def cmd_maintenance(client: Client, message: Message):
         return
     DB["MAINTENANCE_MODE"] = not DB.get("MAINTENANCE_MODE", False)
     await save_data_async()
+    testers_count = len(DB.get("TESTER_IDS", []))
+    is_on = DB["MAINTENANCE_MODE"]
+    status_text = (
+        f"🛠️ **Maintenance Mode ENABLED! (🔴 ON)**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Sabhi regular users ko har **Button, Command & Text** par `'Bot is under maintenance'` pop-up/alert dikhega.\n"
+        f"• Sirf **Owner, Admins & Test Users (`{testers_count}`)** freely bot use aur test kar sakte hain!"
+        if is_on
+        else
+        "🟢 **Maintenance Mode DISABLED! (🟢 OFF)**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Bot ab sabhi users ke liye wapas **LIVE** aur operational ho gaya hai!"
+    )
+    kb_rows = [
+        [InlineKeyboardButton("🔒 Security & Locks", callback_data="dash_locks")]
+    ]
+    if is_owner_msg(message):
+        kb_rows[0].append(InlineKeyboardButton(f"🧪 Test Users ({testers_count})", callback_data="sec_testers"))
     msg = await message.reply_text(
-        "  **Maintenance Mode Enabled!**\nNormal users ka support message ab aana band ho gaya hai."
-        if DB["MAINTENANCE_MODE"]
-        else "  **Maintenance Mode Disabled!**\nBot ab normally kaam kar raha hai.",
+        status_text,
+        reply_markup=InlineKeyboardMarkup(kb_rows),
         parse_mode=ParseMode.MARKDOWN,
     )
-    await schedule_delete(client, msg)
+    await schedule_delete(client, msg, delay=180)
 
 
 async def auto_backup_db(client: Client):

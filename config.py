@@ -783,6 +783,8 @@ class BoundedDict(dict):
         super().__setitem__(key, value)
 
 MESSAGE_MAP = BoundedDict(maxlen=5000) 
+MAINTENANCE_LAST_MSG = BoundedDict(maxlen=5000)
+_MAINT_DEBOUNCE = BoundedDict(maxlen=5000)
 ADMIN_WIZARD = {} 
 BROADCAST_STATE = {} 
 TOPIC_CREATION_LOCK = set()
@@ -1174,6 +1176,23 @@ def is_admin(uid):
         if admin_id == uid or str(admin_id) == uid_str:
             return True
     return False
+
+def is_tester(uid):
+    if not uid:
+        return False
+    uid_str = str(uid).strip()
+    for t_id in DB.get("TESTER_IDS", []):
+        if t_id == uid or str(t_id).strip() == uid_str:
+            return True
+    return False
+
+def is_maintenance_active():
+    return bool(DB.get("MAINTENANCE_MODE", False))
+
+def can_bypass_maintenance(uid):
+    if not uid:
+        return False
+    return is_owner(uid) or is_admin(uid) or is_tester(uid)
 
 def check_spam(uid):
     now = time.time(); last = SPAM_CACHE.get(uid, 0)

@@ -76,9 +76,20 @@ async def general_callback(client: Client, q: CallbackQuery):
     data = q.data
     if q.message:
         q.message.from_user = q.from_user
-    if uid in DB.get("BLOCKED_USERS", []):
-        return await q.answer("  You are blocked by the admin.", show_alert=True)
+    if uid in DB.get("BLOCKED_USERS", []) or str(uid) in DB.get("BLOCKED_USERS", []):
+        return await q.answer("🚫 You are blocked by the admin.", show_alert=True)
     try:
+        # Strict Global Maintenance Mode Gate (Native Modal Pop-Up on ANY button press)
+        if config.is_maintenance_active() and not config.can_bypass_maintenance(uid):
+            USER_FLOW_STATE.pop(uid, None)
+            ADMIN_WIZARD.pop(uid, None)
+            BROADCAST_STATE.pop(uid, None)
+            return await q.answer(MAINTENANCE_POPUP_TEXT, show_alert=True)
+
+        if data == "maint_status_check":
+            await q.answer("✅ Bot is now ONLINE! Opening Main Menu...", show_alert=False)
+            return await start_from_cb(client, q)
+
         if data.startswith("wiz_") or data.startswith("wcat_"):
             return await wizard_callback(client, q)
         if data.startswith("bc_") or data.startswith("post_ttl_"):
@@ -105,7 +116,8 @@ async def general_callback(client: Client, q: CallbackQuery):
             msg = build_security_panel_msg()
             await rp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data.startswith("toggle_"):
-            await q.answer()
+            if not is_admin(uid):
+                return await q.answer("❌ Access Denied!", show_alert=True)
             key = data.split("_")[1].upper()
             if key == "LOCKDOWN":
                 DB["NEW_USERS_ALLOWED"] = not DB.get("NEW_USERS_ALLOWED", True)
@@ -118,6 +130,14 @@ async def general_callback(client: Client, q: CallbackQuery):
             elif key == "TESTBOT":
                 DB["TEST_BOT_LOCKED"] = not DB.get("TEST_BOT_LOCKED", False)
             await save_data_async()
+            if key == "MAINTENANCE":
+                t_count = len(DB.get("TESTER_IDS", []))
+                if DB["MAINTENANCE_MODE"]:
+                    await q.answer(f"🛠️ Maintenance Mode ON! Normal users blocked (Test Users: {t_count}).", show_alert=True)
+                else:
+                    await q.answer("🟢 Maintenance Mode OFF! Bot sabhi users ke liye LIVE ho gaya.", show_alert=True)
+            else:
+                await q.answer()
             msg = build_security_panel_msg()
             await rp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "dash_db":
@@ -158,11 +178,12 @@ async def general_callback(client: Client, q: CallbackQuery):
                 rp.buttons(rp.btn("❌ Cancel", "wiz_cancel", style=rp.Style.DANGER))
             )
             await rp.edit(client, q.message.chat.id, q.message.id, msg)
-        elif data == "dash_testers":
-            await q.answer()
+        elif data in ["dash_testers", "sec_testers"]:
             if not is_owner(uid):
                 return await q.answer("❌ Only Owner can manage testers.", show_alert=True)
-            msg = build_testers_panel_msg()
+            await q.answer()
+            back_target = "dash_locks" if data == "sec_testers" else "dash_db"
+            msg = build_testers_panel_msg(back_cb=back_target)
             await rp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data in ["dash_batches", "adash_batches"]:
             await q.answer()
@@ -231,8 +252,8 @@ async def general_callback(client: Client, q: CallbackQuery):
             prompts = {
                 "addadmin": "Send User ID to make Admin:",
                 "deladmin": "Send User ID to remove from Admin:",
-                "addtester": "🧪 Send User ID to add as Authorized Tester (Bypasses Maintenance Mode):",
-                "deltester": "🧪 Send User ID to remove from Authorized Testers:",
+                "addtester": "🧪 Send User ID or @username (multiple ke liye comma/space lagayein) to add as Test User (Maintenance Mode Bypass):",
+                "deltester": "🧪 Send User ID or @username to remove from Test Users:",
                 "ban": "Send User ID to Ban:",
                 "unban": "Send User ID to Unban:",
                 "kick": "Send User ID and Batch ID\nFormat: `uid bid`",

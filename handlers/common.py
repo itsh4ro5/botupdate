@@ -284,3 +284,70 @@ async def set_role_based_commands(user_id: int, client: Client):
         pass
 
 
+MAINTENANCE_POPUP_TEXT = (
+    "🛠️ Bot is under maintenance!\n\n"
+    "Hum naye updates & improvements par kaam kar rahe hain. Kripya kuch der baad dobara try karein."
+)
+
+
+async def send_maintenance_notice(client: Client, message: Message, is_group: bool = False):
+    """Sends a clean Maintenance Alert card on any command or message and avoids chat spam."""
+    if not message or not message.from_user or not message.chat:
+        return
+    uid = message.from_user.id
+    chat_id = message.chat.id
+
+    # Clear any interrupted flow state so the user starts fresh post-maintenance
+    USER_FLOW_STATE.pop(uid, None)
+    ADMIN_WIZARD.pop(uid, None)
+    BROADCAST_STATE.pop(uid, None)
+
+    debounce_key = (chat_id, uid)
+    now = time.time()
+    last_ts = config._MAINT_DEBOUNCE.get(debounce_key, 0)
+    if now - last_ts < 1.2:
+        return
+    config._MAINT_DEBOUNCE[debounce_key] = now
+
+    # Delete previous maintenance card in this chat for this user so chat stays clean
+    prev_mid = config.MAINTENANCE_LAST_MSG.pop(debounce_key, None)
+    if prev_mid:
+        try:
+            await client.delete_messages(chat_id=int(chat_id), message_ids=int(prev_mid))
+        except Exception:
+            pass
+
+    update_link = (
+        DB.get("BATCH_UPDATE_CHANNEL_LINK")
+        or getattr(config, "BATCH_UPDATE_CHANNEL_LINK", None)
+        or getattr(config, "MANDATORY_CHANNEL_LINK", None)
+    )
+    kb_rows = [
+        [InlineKeyboardButton("🔄 Check Live Status", callback_data="maint_status_check", style=ButtonStyle.PRIMARY)]
+    ]
+    if update_link:
+        kb_rows.append([InlineKeyboardButton("📢 Updates Channel", url=update_link)])
+
+    notice_html = (
+        "🚨 <b><u>BOT IS UNDER MAINTENANCE</u></b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "🛠️ <b>Status:</b> <code>Scheduled Update Active</code>\n"
+        "🚧 <b>Access:</b> <i>Temporarily Paused for Users</i>\n\n"
+        "Hum abhi bot me naye updates aur improvements par kaam kar rahe hain. "
+        "Testing complete hote hi bot sabhi users ke liye wapas live ho jayega!\n\n"
+        "⏳ <i>Kripya kuch der baad dobara try karein ya niche button par click karke live status check karein:</i>"
+    )
+    try:
+        sent = await message.reply_text(
+            notice_html,
+            reply_markup=InlineKeyboardMarkup(kb_rows),
+            parse_mode=ParseMode.HTML,
+        )
+        if sent and getattr(sent, "id", None):
+            config.MAINTENANCE_LAST_MSG[debounce_key] = sent.id
+            if is_group:
+                await schedule_delete(client, sent, delay=45)
+    except Exception as e:
+        logger.debug(f"Could not send maintenance notice: {e}")
+
+

@@ -412,7 +412,8 @@ async def _run_pyrogram_engine():
         "addbatch": H.cmd_addbatch_start, "delbatch": H.cmd_delbatch, "broadcast": H.cmd_broadcast_start,
         "post": H.cmd_post_start, "cancel": H.cmd_cancel, "addcat": H.cmd_addcat,
         "setcat": H.cmd_setcategory, "delcat": H.cmd_delcat, "clear": H.cmd_clear,
-        "maintenance": H.cmd_maintenance, "emptybatch": H.cmd_emptybatch,
+        "maintenance": H.cmd_maintenance, "maint": H.cmd_maintenance, "emptybatch": H.cmd_emptybatch,
+        "testusers": H.cmd_testers,
         "userbotphone": H.cmd_userbotphone, "userbototp": H.cmd_userbototp,
         "userbotpass": H.cmd_userbotpass, "del": H.cmd_del_msg,
         "storebatch": H.cmd_storebatch,
@@ -520,10 +521,63 @@ async def _run_pyrogram_engine():
             raise StopPropagation
 
     # =====================================================================
+    # 3b. STRICT GLOBAL MAINTENANCE GATE (Runs before ALL commands/messages)
+    # Only Owner, Admins & Authorized Test Users (TESTER_IDS) bypass this.
+    # =====================================================================
+    @app.on_message(filters.all, group=-50)
+    async def _on_maintenance_gate(client: Client, message: Message):
+        if not config.is_maintenance_active():
+            return
+        if not message.chat or message.chat.type == ChatType.CHANNEL:
+            return
+        user = message.from_user
+        if not user:
+            return
+        uid = user.id
+        if uid in config.DB.get("BLOCKED_USERS", []) or str(uid) in config.DB.get("BLOCKED_USERS", []):
+            if message.chat.type == ChatType.PRIVATE:
+                try:
+                    await message.reply_text("🚫 **You are blocked by the admin.**", parse_mode=ParseMode.MARKDOWN)
+                except Exception:
+                    pass
+            raise StopPropagation
+
+        if config.can_bypass_maintenance(uid):
+            return
+
+        is_priv = (message.chat.type == ChatType.PRIVATE)
+        if is_priv:
+            await H.send_maintenance_notice(client, message, is_group=False)
+            raise StopPropagation
+
+        # Non-tester inside Support Group during maintenance should not trigger anything
+        if str(message.chat.id) == str(getattr(config, "SUPPORT_GROUP_ID", 0)):
+            raise StopPropagation
+
+        # In groups/supergroups, only intercept explicit bot commands aimed at this bot
+        txt = (message.text or message.caption or "").strip()
+        if txt.startswith("/"):
+            first_tok = txt.split()[0]
+            if "@" in first_tok:
+                target_bot = first_tok.split("@", 1)[1].lower()
+                my_uname = (
+                    getattr(config, "BOT_USERNAME", None)
+                    or getattr(getattr(client, "me", None), "username", "")
+                    or ""
+                ).lstrip("@").lower()
+                if my_uname and target_bot != my_uname:
+                    return
+            await H.send_maintenance_notice(client, message, is_group=True)
+            raise StopPropagation
+
+    # =====================================================================
     # 4. LIVE MESSAGE SYNCING (Edit, Delete)
     # =====================================================================
     @app.on_edited_message(filters.all)
     async def _on_edit(client: Client, message: Message):
+        if config.is_maintenance_active() and message.chat and message.chat.type == ChatType.PRIVATE:
+            if message.from_user and not config.can_bypass_maintenance(message.from_user.id):
+                return
         if hasattr(H, "handle_edit"):
             await H.handle_edit(client, message)
 
