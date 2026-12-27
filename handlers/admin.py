@@ -139,15 +139,19 @@ async def cmd_add_tester(client: Client, message: Message):
                 already.append(f"`{new_tester}`")
         if added:
             await save_data_async()
-        lines = []
+        blocks = []
         if added:
-            lines.append(f"✅ **Added Test User(s):** {', '.join(added)}\n*(Inko Maintenance Mode me bhi poore Bot & WebApp ki full access mil gayi hai!)*")
+            blocks.append(tp.callout(f"Added Test User(s): {', '.join(added)} — Maintenance Mode me full Bot & WebApp access grant ho gayi!", kind="success"))
         if already:
-            lines.append(f"ℹ️ **Already Test User(s):** {', '.join(already)}")
+            blocks.append(tp.callout(f"Already Test User(s): {', '.join(already)}", kind="info"))
         if errors:
-            lines.append(f"⚠️ **Could not resolve:** {', '.join(errors)}")
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🧪 Open Test Users Panel", callback_data="sec_testers")]])
-        await message.reply_text("\n\n".join(lines), reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
+            blocks.append(tp.callout(f"Could not resolve: {', '.join(errors)}", kind="warn"))
+        tester_card = tp.card(
+            "🧪 Test Users Updated",
+            blocks=blocks or [tp.callout("Updated successfully.", kind="info")],
+            buttons_rows=[tp.buttons(tp.btn("🧪 Open Test Users Panel", "sec_testers", style=tp.Style.PRIMARY))],
+        )
+        await send_card_reply(client, message, tester_card)
     except Exception as e:
         await message.reply_text(f"❌ Error adding tester: {e}")
 
@@ -172,15 +176,19 @@ async def cmd_del_tester(client: Client, message: Message):
                 missing.append(f"`{target}`")
         if removed:
             await save_data_async()
-        lines = []
+        blocks = []
         if removed:
-            lines.append(f"🗑️ **Removed Test User(s):** {', '.join(removed)}")
+            blocks.append(tp.callout(f"Removed Test User(s): {', '.join(removed)}", kind="danger"))
         if missing:
-            lines.append(f"ℹ️ **Not in Testers list:** {', '.join(missing)}")
+            blocks.append(tp.callout(f"Not in Testers list: {', '.join(missing)}", kind="info"))
         if errors:
-            lines.append(f"⚠️ **Could not resolve:** {', '.join(errors)}")
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("🧪 Open Test Users Panel", callback_data="sec_testers")]])
-        await message.reply_text("\n\n".join(lines) or "ℹ️ Koi valid input nahi mila.", reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
+            blocks.append(tp.callout(f"Could not resolve: {', '.join(errors)}", kind="warn"))
+        del_card = tp.card(
+            "🧪 Test Users Updated",
+            blocks=blocks or [tp.callout("Koi valid input nahi mila.", kind="warn")],
+            buttons_rows=[tp.buttons(tp.btn("🧪 Open Test Users Panel", "sec_testers", style=tp.Style.PRIMARY))],
+        )
+        await send_card_reply(client, message, del_card)
     except Exception as e:
         await message.reply_text(f"❌ Error removing tester: {e}")
 
@@ -584,12 +592,19 @@ async def cmd_user_lookup(client: Client, message: Message):
         tp.inline_btn("🎁 Gift Coin to this User", callback_data=f"giftcoin_direct_{target}", style=tp.Style.SUCCESS),
         tp.inline_btn("👤 Open Student Profile", callback_data=f"t_open_prof_{target}", style=tp.Style.PRIMARY),
     ])
+    doc_caption = tp.message(
+        tp.heading(f"🔍 USER DATA — {target}", size=3),
+        tp.para("📛 ", tp.bold(str(name)), " | ", tp.code(str(username))),
+    )
     await msg.delete()
-    await message.reply_document(
-        document=f,
-        caption=f"🔍 **USER DATA — `{target}`**\n📛 {name} | {username}",
+    await tp.send_document(
+        client,
+        message.chat.id,
+        f,
+        doc_caption,
         reply_markup=kb,
-        parse_mode=ParseMode.MARKDOWN,
+        message_thread_id=getattr(message, "message_thread_id", None),
+        reply_parameters=pyrogram.types.ReplyParameters(message_id=message.id) if getattr(message, "id", None) else None,
     )
 
 

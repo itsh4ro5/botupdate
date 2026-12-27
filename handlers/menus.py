@@ -63,18 +63,25 @@ from .economy import process_successful_referral
 
 async def cmd_id(client: Client, message: Message):
     chat, user = message.chat, message.from_user
-    text = (
-        f"  **Your User ID:** `{user.id}`"
-        if chat.type == ChatType.PRIVATE and user
-        else f"  **Chat ID:** `{chat.id}`"
-    )
-    if chat.type != ChatType.PRIVATE:
+    kv = {}
+    copy_val = None
+    if chat.type == ChatType.PRIVATE and user:
+        kv["Your User ID"] = str(user.id)
+        copy_val = str(user.id)
+    else:
+        kv["Chat ID"] = str(chat.id)
+        copy_val = str(chat.id)
         if message.message_thread_id:
-            text += f"\n  **Topic ID:** `{message.message_thread_id}`"
+            kv["Topic ID"] = str(message.message_thread_id)
         if user:
-            text += f"\n  **User ID:** `{user.id}`"
+            kv["Your User ID"] = str(user.id)
+    id_card = tp.card(
+        "🆔 Telegram Identity",
+        blocks=[tp.kv_table(kv, code_values=True)],
+        buttons_rows=[tp.buttons(tp.copy_btn("📋 Copy ID", copy_val, style=tp.Style.PRIMARY))] if copy_val else [],
+    )
     try:
-        await message.reply_text(text, parse_mode=ParseMode.MARKDOWN)
+        await send_card_reply(client, message, id_card)
     except Exception:
         pass
     if user and is_admin(user.id):
@@ -88,33 +95,55 @@ async def cmd_start(client: Client, message: Message):
 async def cmd_webapp(client: Client, message: Message):
     uid = message.from_user.id if message.from_user else message.chat.id
     if not is_admin(uid) and not config.is_tester(uid):
-        return await message.reply_text("🔒 **Study Portal abhi private maintenance me hai.**", parse_mode=ParseMode.MARKDOWN)
+        locked_card = tp.card(
+            "🔒 Study Portal Locked",
+            blocks=[tp.callout("Study Portal abhi private maintenance me hai.", kind="warn")],
+            buttons_rows=[tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER))],
+        )
+        return await send_card_reply(client, message, locked_card)
 
     url = getattr(config, "WEB_APP_URL", "") or "https://itsh4r01-user-manager.hf.space"
     direct_app_url = f"{url}?uid={uid}"
-    
-    kb = [
-        [InlineKeyboardButton("🚀 Launch Mini App (TWA)", web_app=WebAppInfo(url=direct_app_url))],
-        [InlineKeyboardButton("🌐 Open in Web Browser", url=direct_app_url)]
-    ]
+
     if str(uid) == str(config.OWNER_ID):
-        role_text = "👑 **Owner Console**"
+        role_label = "👑 Owner Console"
+        role_badge = tp.badge("OWNER", "pro")
     elif is_admin(uid):
-        role_text = "⚡ **Admin Desk**"
+        role_label = "⚡ Admin Desk"
+        role_badge = tp.badge("ADMIN", "ok")
     else:
-        role_text = "🧪 **Authorized Tester Portal**"
-    await message.reply_text(
-        f"📱 **Study & Control Portal**\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"Detected Role: {role_text}\n\n"
-        f"👇 *Portal open karne ke liye niche tap karein:*",
-        reply_markup=InlineKeyboardMarkup(kb),
-        parse_mode=ParseMode.MARKDOWN
+        role_label = "🧪 Authorized Tester Portal"
+        role_badge = tp.badge("TESTER", "info")
+
+    portal_card = tp.card(
+        "📱 Study & Control Portal",
+        subtitle=role_label,
+        blocks=[
+            tp.kv_table({"Access Level": role_badge, "Portal": "Mini App & Web"}),
+            tp.callout("Portal open karne ke liye niche buttons par tap karein:", kind="info"),
+        ],
+        buttons_rows=[
+            tp.buttons(tp.webapp_btn("🚀 Launch Mini App (TWA)", direct_app_url, style=tp.Style.PRIMARY)),
+            tp.buttons(tp.url_btn("🌐 Open in Web Browser", direct_app_url, style=tp.Style.SUCCESS)),
+            tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+        ],
     )
+    await send_card_reply(client, message, portal_card)
 
 
 async def cmd_study(client: Client, message: Message):
-    await message.reply_text("📚 Apne batches dekhne ke liye `/batch` use karein ya `/start` dabayein.", parse_mode=ParseMode.MARKDOWN)
+    study_card = tp.card(
+        "📚 Study Hub & Batches",
+        blocks=[tp.callout("Apne batches aur courses access karne ke liye niche options chunein:", kind="info")],
+        buttons_rows=[
+            tp.buttons(
+                tp.btn("📚 My Batches", "my_batches_0", style=tp.Style.SUCCESS),
+                tp.btn("🌐 All Batches", "all_batches_0", style=tp.Style.PRIMARY),
+            ),
+            tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+        ],
+    )
+    await send_card_reply(client, message, study_card)
 
 
 async def cmd_vacancies(client: Client, message: Message):
@@ -876,6 +905,45 @@ async def goto_user_panel_cb(client: Client, q: CallbackQuery):
     await show_user_menu_cb(client, q)
 
 
+def build_force_join_msg():
+    """Shared TelePyro+ Rich Card requiring mandatory main channel membership before unlocking the bot."""
+    btn_rows = []
+    if MANDATORY_CHANNEL_LINK and str(MANDATORY_CHANNEL_LINK).startswith(("http://", "https://", "tg://")):
+        btn_rows.append(tp.buttons(tp.url_btn("📢 Join Channel", str(MANDATORY_CHANNEL_LINK), style=tp.Style.PRIMARY)))
+    btn_rows.append(tp.buttons(tp.btn("✅ I've Joined", "verify", style=tp.Style.SUCCESS)))
+
+    return tp.card(
+        "📢 Join Main Channel First",
+        subtitle="पहले Main Channel Join Karein",
+        blocks=[
+            *tp.accordion(
+                [
+                    (
+                        "🇬🇧 English Instructions",
+                        "1️⃣ Tap '📢 Join Channel' below and join our main channel.\n"
+                        "2️⃣ Come back here and tap '✅ I've Joined' to unlock full access.",
+                    ),
+                    (
+                        "🇮🇳 Hindi Instructions / निर्देश",
+                        "1️⃣ Neeche '📢 Join Channel' par tap karke main channel join karein.\n"
+                        "2️⃣ Wapas yahan aakar '✅ I've Joined' par tap karein aur bot unlock karein.",
+                    ),
+                ],
+                open_first=True,
+            ),
+            tp.callout("This unlocks batches, free demos, giveaways, and referral rewards.", kind="tip"),
+        ],
+        buttons_rows=btn_rows,
+    )
+
+
+def _build_entry_closed_msg():
+    return tp.card(
+        "🚫 Entry Closed!",
+        blocks=[tp.callout("Naye users ke liye entry abhi admin dwara temporarily band ki gayi hai.", kind="danger")],
+    )
+
+
 async def start(client: Client, message: Message):
     user = message.from_user
     await safe_reaction(client, message.chat.id, message.id, "🎉")
@@ -995,22 +1063,8 @@ async def start(client: Client, message: Message):
             await tp.safe_edit(client, loading_msg.chat.id, loading_msg.id, msg)
     else:
         if not DB.get("NEW_USERS_ALLOWED", True):
-            return await loading_msg.edit_text("🚫 **Entry Closed!**", parse_mode=ParseMode.MARKDOWN)
-        kb = [
-            [InlineKeyboardButton("📢 Join Channel", url=MANDATORY_CHANNEL_LINK)],
-            [InlineKeyboardButton("✅ I've Joined", callback_data="verify")],
-        ]
-        await loading_msg.edit_text(
-            "📢 **Join Main Channel First / पहले Channel Join Karein**\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            "🇬🇧 **1️⃣** Tap **📢 Join Channel** below and join it.\n"
-            "🇮🇳 **1️⃣** Neeche **📢 Join Channel** par tap karke channel join karein.\n\n"
-            "🇬🇧 **2️⃣** Come back here and tap **✅ I've Joined** to unlock the bot.\n"
-            "🇮🇳 **2️⃣** Wapas yahan aakar **✅ I've Joined** par tap karein aur bot unlock karein.\n\n"
-            "💡 *This unlocks batches, free demos, and referral rewards.*",
-            reply_markup=InlineKeyboardMarkup(kb),
-            parse_mode=ParseMode.MARKDOWN,
-        )
+            return await tp.safe_edit(client, loading_msg.chat.id, loading_msg.id, _build_entry_closed_msg())
+        await tp.safe_edit(client, loading_msg.chat.id, loading_msg.id, build_force_join_msg())
 
 
 async def start_from_cb(client: Client, q: CallbackQuery):
@@ -1051,21 +1105,7 @@ async def start_from_cb(client: Client, q: CallbackQuery):
             await show_user_menu_cb(client, q)
     else:
         if not DB.get("NEW_USERS_ALLOWED", True):
-            return await q.edit_message_text("🚫 **Entry Closed!**", parse_mode=ParseMode.MARKDOWN)
-        kb = [
-            [InlineKeyboardButton("📢 Join Channel", url=MANDATORY_CHANNEL_LINK)],
-            [InlineKeyboardButton("✅ I've Joined", callback_data="verify")],
-        ]
-        await q.edit_message_text(
-            "📢 **Join Main Channel First / पहले Channel Join Karein**\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            "🇬🇧 **1️⃣** Tap **📢 Join Channel** below and join it.\n"
-            "🇮🇳 **1️⃣** Neeche **📢 Join Channel** par tap karke channel join karein.\n\n"
-            "🇬🇧 **2️⃣** Come back here and tap **✅ I've Joined** to unlock the bot.\n"
-            "🇮🇳 **2️⃣** Wapas yahan aakar **✅ I've Joined** par tap karein aur bot unlock karein.\n\n"
-            "💡 *This unlocks batches, free demos, and referral rewards.*",
-            reply_markup=InlineKeyboardMarkup(kb),
-            parse_mode=ParseMode.MARKDOWN,
-        )
+            return await tp.safe_edit(client, q.message.chat.id, q.message.id, _build_entry_closed_msg())
+        await tp.safe_edit(client, q.message.chat.id, q.message.id, build_force_join_msg())
 
 

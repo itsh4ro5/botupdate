@@ -207,16 +207,72 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
         vouchers = DB.get("VOUCHERS", {})
         if code not in vouchers:
             await safe_reaction(client, message.chat.id, message.id, "❌")
-            kb = [
-                [InlineKeyboardButton("🔄 Try Again", callback_data="redeem_voucher_btn")],
-                [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-            ]
-            await message.reply_text(
-                "❌ **Invalid Promo Code!**\n\nYeh voucher code exist nahi karta ya expire ho chuka hai.",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
+            inv_card = tp.card(
+                "❌ Invalid Promo Code",
+                blocks=[tp.callout("Yeh voucher code exist nahi karta ya expire ho chuka hai.", kind="danger")],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("🔄 Try Again", "redeem_voucher_btn", style=tp.Style.PRIMARY),
+                        tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                    )
+                ],
             )
+            await send_card_reply(client, message, inv_card)
             return True
+
+        v_data = vouchers[code]
+        used_by = v_data.setdefault("used_by", [])
+        if uid in used_by or str(uid) in used_by:
+            await safe_reaction(client, message.chat.id, message.id, "⚠️")
+            used_card = tp.card(
+                "⚠️ Voucher Already Used",
+                blocks=[tp.callout(f"Aapne voucher '{code}' pehle hi redeem kar liya hai!", kind="warn")],
+                buttons_rows=[tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER))],
+            )
+            await send_card_reply(client, message, used_card)
+            return True
+
+        max_uses = v_data.get("max_uses", 1)
+        if len(used_by) >= max_uses:
+            await safe_reaction(client, message.chat.id, message.id, "⌛")
+            full_card = tp.card(
+                "⌛ Voucher Expired / Full",
+                blocks=[tp.callout("Yeh voucher fully redeemed ho chuka hai (maximum limit reached)!", kind="warn")],
+                buttons_rows=[tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER))],
+            )
+            await send_card_reply(client, message, full_card)
+            return True
+
+        pts = v_data.get("points", 0)
+        used_by.append(uid)
+        user_key = uid if uid in DB["USER_DATA"] else str(uid)
+        user_info = DB["USER_DATA"].setdefault(user_key, {})
+        user_info["referral_count"] = round(user_info.get("referral_count", 0) + pts, 2)
+        await save_data_async()
+        await safe_reaction(client, message.chat.id, message.id, "💎")
+
+        ok_card = tp.card(
+            "🎉 Voucher Redeemed Successfully!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Promo Code": code,
+                        "Reward Added": f"+{pts} Coins",
+                        "New Balance": f"{user_info['referral_count']} Coins",
+                    },
+                    code_values=True,
+                ),
+                tp.callout("Ab aap in coins se Special batches unlock kar sakte hain.", kind="success"),
+            ],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("📚 Browse Batches", "all_batches_0", style=tp.Style.PRIMARY),
+                    tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                )
+            ],
+        )
+        await send_card_reply(client, message, ok_card)
+        return True
 
     elif state == "wait_giveaway_batch":
         if not text:
@@ -228,18 +284,25 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
         req_coins = DB.get("GIVEAWAY_CONFIG", {}).get("required_coins", 3)
 
         if user_coins < req_coins:
-            kb = [
-                [InlineKeyboardButton("🚀 Refer Friends (+1 Coin)", callback_data="menu_refer")],
-                [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-            ]
-            await message.reply_text(
-                f"❌ **Coins Insufficient!**\n\n"
-                f"Giveaway me register karne ke liye kam se kam `{req_coins} Coins` chahiye.\n"
-                f"Aapke paas abhi sirf `{user_coins} Coins` hain.\n\n"
-                f"Dosto ko refer karke coins collect karein!",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
+            ins_card = tp.card(
+                "❌ Coins Insufficient",
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Required Coins": f"{req_coins} Coins",
+                            "Your Balance": f"{user_coins} Coins",
+                        },
+                        code_values=True,
+                    ),
+                    tp.meter("Coin Goal", min(100, int((user_coins / max(1, req_coins)) * 100))),
+                    tp.callout("Giveaway me register karne ke liye dosto ko refer karke coins collect karein!", kind="warn"),
+                ],
+                buttons_rows=[
+                    tp.buttons(tp.btn("🚀 Refer Friends (+1 Coin)", "menu_refer", style=tp.Style.SUCCESS)),
+                    tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+                ],
             )
+            await send_card_reply(client, message, ins_card)
             return True
 
         # Deduct coins & register
@@ -259,73 +322,40 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
         vote_link = f"https://t.me/{bot_uname}?start=vote_{uid}"
         share_url = f"https://t.me/share/url?url={urllib.parse.quote(vote_link)}&text={urllib.parse.quote(f'🔥 Bhaiyon, mujhe Free Batch Giveaway me vote karein! Mera target batch: {text}. Ek vote se mera batch unlock hoga! 🗳️')}"
 
-        try:
-            reg_msg = tp.message(
-                tp.heading("🎉 Giveaway Registration Confirmed!"),
-                tp.divider(),
-                tp.marked(f" 🎯 Target Batch: {text} | 🎟️ Entry Paid: {req_coins} Coins "),
-                tp.divider(),
-                tp.expandable_quote([
-                    tp.bold("📢 Ab Aage Kya Karna Hai?\n\n"),
-                    "1. Aapka candidate profile successfully create ho gaya hai!\n",
-                    "2. Neeche diye gaye ", tp.bold("Share & Rally Votes"), " button se apna link WhatsApp & Telegram study groups me bhejein.\n",
-                    "3. Har user jo aapke link se aayega, aapko ", tp.bold("+1 Vote"), " dega!\n",
-                    "4. Sabse zyada votes wale student ko unka manpasand batch bilkul ", tp.bold("FREE"), " milega! 🏆"
-                ]),
-                tp.para("🔗 ", tp.bold("Your Personal Voting Link:\n"), tp.code(vote_link)),
-                tp.divider(),
+        reg_msg = tp.card(
+            "🎉 Giveaway Registration Confirmed!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Target Batch": str(text),
+                        "Entry Paid": f"{req_coins} Coins",
+                        "Voting Link": vote_link,
+                    },
+                    code_values=True,
+                ),
+                *tp.accordion(
+                    [
+                        (
+                            "📢 Ab Aage Kya Karna Hai?",
+                            "1. Aapka candidate profile successfully create ho gaya hai!\n"
+                            "2. Neeche diye gaye Share & Rally Votes button se apna link study groups me bhejein.\n"
+                            "3. Har user jo aapke link se aayega, aapko +1 Vote dega!\n"
+                            "4. Sabse zyada votes wale student ko unka batch 100% FREE milega! 🏆",
+                        )
+                    ],
+                    open_first=True,
+                ),
+            ],
+            buttons_rows=[
+                tp.buttons(tp.copy_btn("📋 Copy Vote Link", vote_link, style=tp.Style.PRIMARY)),
                 tp.buttons(
                     tp.url_btn("📤 Share & Rally Votes", share_url, style=tp.Style.PRIMARY),
-                    tp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=tp.Style.SUCCESS)
+                    tp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=tp.Style.SUCCESS),
                 ),
-                tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER))
-            )
-            await tp.send(client, message.chat.id, reg_msg)
-        except Exception:
-            kb = [
-                [InlineKeyboardButton("📤 Share & Rally Votes", url=share_url)],
-                [InlineKeyboardButton("🏆 Live Leaderboard", callback_data="giveaway_leaderboard")],
-                [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-            ]
-            await message.reply_text(
-                f"🎉 **Giveaway Registration Confirmed!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"🎯 **Target Batch:** `{text}`\n"
-                f"🎟️ **Entry Fee Paid:** `{req_coins} Coins`\n\n"
-                f"🔗 **Your Voting Link:**\n`{vote_link}`\n\n"
-                f"Is link ko apne friends aur college groups me share karein!",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
-            )
-        return True
-
-        v_data = vouchers[code]
-        used_by = v_data.setdefault("used_by", [])
-        if uid in used_by or str(uid) in used_by:
-            await safe_reaction(client, message.chat.id, message.id, "⚠️")
-            return await message.reply_text("⚠️ Aapne yeh voucher pehle hi redeem kar liya hai!")
-
-        max_uses = v_data.get("max_uses", 1)
-        if len(used_by) >= max_uses:
-            await safe_reaction(client, message.chat.id, message.id, "⌛")
-            return await message.reply_text("⌛ Yeh voucher fully redeemed ho chuka hai (maximum limit reached)!")
-
-        pts = v_data.get("points", 0)
-        used_by.append(uid)
-        user_key = uid if uid in DB["USER_DATA"] else str(uid)
-        user_info = DB["USER_DATA"].setdefault(user_key, {})
-        user_info["referral_count"] = round(user_info.get("referral_count", 0) + pts, 2)
-        await save_data_async()
-        await safe_reaction(client, message.chat.id, message.id, "💎")
-
-        kb = [[InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]]
-        await message.reply_text(
-            f"🎉 **Voucher Redeemed Successfully!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🎟️ **Code:** `{code}`\n"
-            f"💰 **Reward:** `+{pts} Coins` added to your wallet!\n\n"
-            f"Ab aap in coins se batches unlock kar sakte hain.",
-            reply_markup=InlineKeyboardMarkup(kb),
-            parse_mode=ParseMode.MARKDOWN
+                tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+            ],
         )
+        await send_card_reply(client, message, reg_msg)
         return True
 
     elif state == "wait_search_breq":
@@ -641,45 +671,51 @@ async def main_message_handler(client: Client, message: Message, is_retry=False)
 
         # Always respond back to the student / user so the bot is never silent
         if matching_batches:
-            kb_rows = []
+            batch_rows = []
             for b_cid, b_cname, b_type in matching_batches[:5]:
-                btn_text = f"📦 {str(b_cname)[:30]} ({b_type.upper()})"
-                kb_rows.append([InlineKeyboardButton(btn_text, callback_data=f"binfo_{b_cid}")])
-            kb_rows.append([
-                InlineKeyboardButton("📚 All Batches", callback_data="u_batches"),
-                InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")
-            ])
-            status_note = "\n\n*(Aapka message Support Team ko bhi deliver ho gaya hai ✅)*" if delivered_to_support else ""
-            await message.reply_text(
-                f"🔍 **Search Results for:** `{text_query}` (Found {len(matching_batches)}):\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"Aapke query se milte-julte batches niche diye gaye hain:\n\n"
-                f"Batch par click karke direct access karein:{status_note}",
-                reply_markup=InlineKeyboardMarkup(kb_rows),
-                parse_mode=ParseMode.MARKDOWN
+                b_style = (
+                    tp.Style.SUCCESS if b_type == "free"
+                    else (tp.Style.PRIMARY if b_type == "special" else tp.Style.DEFAULT)
+                )
+                btn_text = f"📦 {str(b_cname)[:32]} ({b_type.upper()})"
+                batch_rows.append(tp.buttons(tp.btn(btn_text, f"binfo_{b_cid}", style=b_style)))
+            batch_rows.append(
+                tp.buttons(
+                    tp.btn("📚 All Batches", "u_batches", style=tp.Style.PRIMARY),
+                    tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                )
             )
-        else:
-            kb = [
-                [
-                    InlineKeyboardButton("📚 Browse Batches", callback_data="u_batches"),
-                    InlineKeyboardButton("📝 Request a Batch", callback_data="btn_req_batch")
-                ],
-                [
-                    InlineKeyboardButton("🎁 Free Giveaway", callback_data="gw_hub"),
-                    InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")
-                ]
+            blocks = [
+                tp.kv_table({"Search Query": str(text_query), "Matches Found": str(len(matching_batches))}, code_values=True),
+                tp.callout("Batch par click karke direct access karein!", kind="tip"),
             ]
-            deliv_text = (
-                "📩 **Aapka message Support Team ko deliver ho gaya hai!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                "Admin jald hi is topic me aapko reply karenge.\n"
-                "Tab tak aap niche diye gaye buttons se batches explore ya request kar sakte hain:"
-                if delivered_to_support else
-                "👋 **Hello!** Niche diye gaye menu se batches explore karein ya /start dabayein:"
+            if delivered_to_support:
+                blocks.append(tp.callout("Aapka message Support Team ko bhi deliver ho gaya hai ✅", kind="success"))
+            search_card = tp.card("🔍 Batch Search Results", blocks=blocks, buttons_rows=batch_rows)
+            await send_card_reply(client, message, search_card)
+        else:
+            dm_card = tp.card(
+                "📩 Support Message Delivered!" if delivered_to_support else "👋 Welcome to Study Hub!",
+                blocks=[
+                    tp.callout(
+                        "Admin jald hi aapke support topic me reply karenge. Tab tak aap niche options explore kar sakte hain!"
+                        if delivered_to_support
+                        else "Niche diye gaye options se batches explore ya request karein:",
+                        kind="success" if delivered_to_support else "info",
+                    )
+                ],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("📚 Browse Batches", "u_batches", style=tp.Style.PRIMARY),
+                        tp.btn("📝 Request a Batch", "btn_req_batch", style=tp.Style.SUCCESS),
+                    ),
+                    tp.buttons(
+                        tp.btn("🎁 Free Giveaway", "gw_hub", style=tp.Style.SUCCESS),
+                        tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                    ),
+                ],
             )
-            await message.reply_text(
-                deliv_text,
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
-            )
+            await send_card_reply(client, message, dm_card)
 
     # 2. ADMIN -> USER
     elif str(chat.id) == str(SUPPORT_GROUP_ID):

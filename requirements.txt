@@ -10,4 +10,4 @@ aiofiles>=23.2.1
 motor>=3.3.2
 dnspython>=2.0
 python-dotenv
-telepyro-plus==1.1.0
+telepyro-plus==1.2.0

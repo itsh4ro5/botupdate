@@ -110,48 +110,76 @@ async def process_successful_referral(client: Client, referee_id: int, referrer_
         DB["USER_DATA"][referrer_key]["welcome_bonus_claimed"] = True
         await save_data_async()
         try:
-            await client.send_message(
-                referrer_id,
-                "🔓 **WELCOME BONUS UNLOCKED!**\n\n"
-                "Aapne apna pehla successful refer kar diya, isliye aapka pending **1 Coin Welcome Bonus** bhi ab wallet me add ho gaya hai! 🎉",
-                parse_mode=ParseMode.MARKDOWN
+            wb_card = tp.card(
+                "🔓 Welcome Bonus Unlocked!",
+                blocks=[
+                    tp.callout("Aapne apna pehla successful refer kar diya — isliye pending +1 Coin Welcome Bonus wallet me add ho gaya!", kind="success"),
+                    tp.kv_table({"Balance": f"{DB['USER_DATA'][referrer_key]['referral_count']} Coins"}, code_values=True),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("💳 Open Student Wallet", "my_info", style=tp.Style.PRIMARY))],
             )
+            await send_rich_with_effect(client, referrer_id, wb_card)
         except Exception:
             pass
 
     # Referrer message
     try:
-        await client.send_message(
-            referrer_id,
-            f"🎉 **REFERRAL SUCCESSFUL!**\n\n"
-            f"Aapke bheje gaye link se ek naye user ne saare steps complete kar liye hain! Aapko **1 Coin** mil gaya hai. 🎁\n"
-            f"💰 Total Balance: `{DB['USER_DATA'][referrer_key]['referral_count']}` Coins",
-            parse_mode=ParseMode.MARKDOWN
+        ref_ok_card = tp.card(
+            "🎉 Referral Successful! (+1 Coin)",
+            blocks=[
+                tp.callout("Aapke bheje gaye link se ek naye student ne verification complete kar li hai!", kind="success"),
+                tp.kv_table(
+                    {
+                        "Reward": "+1 Coin",
+                        "Total Invited": f"{total_now} Students",
+                        "Total Balance": f"{DB['USER_DATA'][referrer_key]['referral_count']} Coins",
+                    },
+                    code_values=True,
+                ),
+            ],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("🚀 Refer More", "menu_refer", style=tp.Style.SUCCESS),
+                    tp.btn("💳 Wallet", "my_info", style=tp.Style.PRIMARY),
+                )
+            ],
         )
+        await send_rich_with_effect(client, referrer_id, ref_ok_card)
     except Exception:
         pass
 
     if milestone_hit:
         try:
-            await client.send_message(
-                referrer_id,
-                f"🏆 **MILESTONE BONUS!**\n\n"
-                f"Aapne **{total_now} successful refers** poore kar liye hain — har 5 refers par 1 EXTRA Coin milta hai. "
-                f"Aapke wallet me **+1 Bonus Coin** add ho gaya hai! 🎁",
-                parse_mode=ParseMode.MARKDOWN
+            ms_card = tp.card(
+                "🏆 Milestone Bonus Unlocked!",
+                blocks=[
+                    tp.callout(
+                        f"Aapne {total_now} successful refers poore kar liye hain — har 5 refers par +1 EXTRA Coin milta hai!",
+                        kind="success",
+                    ),
+                    tp.kv_table({"Bonus": "+1 Extra Coin", "Balance": f"{DB['USER_DATA'][referrer_key]['referral_count']} Coins"}, code_values=True),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("🏆 Leaderboard", "show_leaderboard", style=tp.Style.PRIMARY))],
             )
+            await send_rich_with_effect(client, referrer_id, ms_card)
         except Exception:
             pass
 
     if newly_vip:
         try:
-            await client.send_message(
-                referrer_id,
-                "👑 **VIP REFERRER UNLOCKED!**\n\n"
-                "Aapne 25+ dosto ko refer kar diya hai! Aapko ab bot ke andar **👑 VIP Referrer** tag mil gaya hai — "
-                "yeh 'My Info' aur 'Refer & Earn' section me dikhega.",
-                parse_mode=ParseMode.MARKDOWN
+            vip_card = tp.card(
+                "👑 VIP Referrer Unlocked!",
+                blocks=[
+                    tp.callout(
+                        "Aapne 25+ dosto ko refer kar diya hai! Ab aapko Elite VIP Dashboard, VIP Materials aur Monthly Bonus unlock ho gaya hai!",
+                        title="Elite Status Activated",
+                        kind="success",
+                    ),
+                    tp.kv_table({"Account Tier": tp.badge("VIP ELITE", "pro"), "Total Refers": str(total_now)}, code_values=True),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("👑 Open VIP Menu", "u_main", style=tp.Style.SUCCESS))],
             )
+            await send_rich_with_effect(client, referrer_id, vip_card)
         except Exception:
             pass
 
@@ -159,16 +187,61 @@ async def process_successful_referral(client: Client, referee_id: int, referrer_
         await send_vip_treat(client, referrer_id)
 
     try:
-        await client.send_message(
-            referee_id,
-            "👋 **WELCOME!**\n\n"
-            "Aapne referral link se join kiya hai. Apna **1 Coin Welcome Bonus** paane ke liye, "
-            "aapko bhi apna khud ka referral link kam se kam ek dost ko bhejna hoga aur unse join karwana hoga. 🎁\n"
-            "Apna link paane ke liye 'Refer & Earn' button dabayein.",
-            parse_mode=ParseMode.MARKDOWN
+        referee_card = tp.card(
+            "👋 Welcome to H4R Study Hub!",
+            blocks=[
+                tp.callout(
+                    "Aapne referral link se join kiya hai! Apna +1 Coin Welcome Bonus unlock karne ke liye apna link kam se kam 1 dost ke saath share karein.",
+                    kind="tip",
+                ),
+            ],
+            buttons_rows=[tp.buttons(tp.btn("🎁 Get My Refer Link", "menu_refer", style=tp.Style.SUCCESS))],
         )
+        await tp.send(client, referee_id, referee_card)
     except Exception:
         pass
+
+
+def build_giveaway_rich_card(code: str, points: float, max_uses: int, used_count: int, *, include_admin_actions: bool = False):
+    """Build a TelePyro+ Rich Card for Promo / Study Coin Giveaways."""
+    remaining = max(0, max_uses - used_count)
+    pct = int((used_count / max_uses) * 100) if max_uses > 0 else 0
+    claim_text = f"🎁 Claim +{points} Coins ({remaining} Left)" if remaining > 0 else f"❌ Fully Claimed ({max_uses}/{max_uses})"
+
+    btn_rows = [
+        tp.buttons(
+            tp.btn(claim_text, f"claim_voucher_{code}", style=tp.Style.SUCCESS if remaining > 0 else tp.Style.DANGER)
+        ),
+        tp.buttons(
+            tp.btn(f"👥 Claimers ({used_count})", f"claimers_voucher_{code}", style=tp.Style.DEFAULT),
+            tp.btn("📚 Open Batches", "all_batches_0", style=tp.Style.PRIMARY),
+        ),
+    ]
+    if include_admin_actions:
+        btn_rows.append(
+            tp.buttons(
+                tp.copy_btn(f"📋 Copy: {code}", code, style=tp.Style.PRIMARY),
+                tp.btn("📢 Broadcast Giveaway", f"bc_giveaway_{code}", style=tp.Style.SUCCESS),
+            )
+        )
+
+    return tp.card(
+        "🎁 Study Coins Giveaway & Voucher",
+        blocks=[
+            tp.kv_table(
+                {
+                    "Promo Code": code,
+                    "Reward": f"+{points} Free Study Coins",
+                    "Slots Claimed": f"{used_count} / {max_uses}",
+                    "Remaining": f"{remaining} Left",
+                },
+                code_values=True,
+            ),
+            tp.meter("Claims Progress", pct),
+            tp.callout("Niche claim button par tap karke turant apne wallet me coins credit karein!", kind="tip"),
+        ],
+        buttons_rows=btn_rows,
+    )
 
 
 async def cmd_genvoucher(client: Client, message: Message):
@@ -196,15 +269,8 @@ async def cmd_genvoucher(client: Client, message: Message):
     }
     await save_data_async()
 
-    card = build_giveaway_claim_card(code, pts, max_uses, 0)
-    pyro_kb = to_pyrogram_markup(card["reply_markup"])
-    copy_btn = make_copy_button(f"📋 Copy: {code}", code)
-    pyro_kb.inline_keyboard.append([
-        copy_btn,
-        InlineKeyboardButton("📢 Broadcast Giveaway", callback_data=f"bc_giveaway_{code}")
-    ])
-
-    await message.reply_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
+    gw_card = build_giveaway_rich_card(code, pts, max_uses, 0, include_admin_actions=True)
+    await send_card_reply(client, message, gw_card)
 
 
 async def cmd_list_vouchers(client: Client, message: Message):
@@ -252,15 +318,8 @@ async def cmd_genvoucher_from_wizard(client: Client, message: Message):
     }
     await save_data_async()
 
-    card = build_giveaway_claim_card(code, pts, max_uses, 0)
-    pyro_kb = to_pyrogram_markup(card["reply_markup"])
-    copy_btn = make_copy_button(f"📋 Copy: {code}", code)
-    pyro_kb.inline_keyboard.append([
-        copy_btn,
-        InlineKeyboardButton("📢 Broadcast Giveaway", callback_data=f"bc_giveaway_{code}")
-    ])
-
-    await message.reply_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
+    gw_card = build_giveaway_rich_card(code, pts, max_uses, 0, include_admin_actions=True)
+    await send_card_reply(client, message, gw_card)
 
 
 def build_leaderboard_card(user_id: int, page: int = 0):
@@ -747,15 +806,20 @@ async def cast_giveaway_vote(client: Client, voter_user, candidate_id: str):
     cand_total = participants[str(candidate_id)]["votes"]
 
     try:
-        await client.send_message(
-            int(candidate_id),
-            f"🎉 **NEW VOTE RECEIVED!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"👤 **{voter_user.first_name}** ne abhi aapke liye vote kiya hai!\n"
-            f"🏆 Total Votes: `{cand_total}`\n"
-            f"🎯 Target Batch: `{cand_batch}`\n\n"
-            f"Keep sharing your link to maintain top rank! 🚀",
-            parse_mode=ParseMode.MARKDOWN
+        vote_card = tp.card(
+            "🎉 New Giveaway Vote Received!",
+            blocks=[
+                tp.callout(f"{voter_user.first_name or 'A student'} ne abhi aapke liye vote kiya hai!", kind="success"),
+                tp.kv_table({"Target Batch": str(cand_batch), "Total Votes": str(cand_total)}, code_values=True),
+            ],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("🚀 Share & Rally Votes", "menu_giveaway", style=tp.Style.PRIMARY),
+                    tp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=tp.Style.SUCCESS),
+                )
+            ],
         )
+        await send_rich_with_effect(client, int(candidate_id), vote_card)
     except Exception:
         pass
 

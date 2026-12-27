@@ -10,6 +10,7 @@ from pyrogram import StopPropagation
 import pyrogram.types
 from pyrogram.enums import ButtonStyle, ChatType, ChatMemberStatus, ParseMode
 import telepyro_plus as tp
+tp.patch_kurigram()
 
 _old_send = pyrogram.Client.send_message
 _old_edit = pyrogram.Client.edit_message_text
@@ -20,15 +21,21 @@ _old_send_video = pyrogram.Client.send_video
 _old_copy_message = pyrogram.Client.copy_message
 _old_edit_markup = pyrogram.Client.edit_message_reply_markup
 
-def _infer_button_style(text: str) -> ButtonStyle:
-    t_lower = str(text or "").lower()
-    if any(x in t_lower for x in ["delete", "cancel", "remove", "ban", "kick", "lockdown", "❌", "🗑", "🛑", "🚫", "hard delete", "empty batch", "close", "exit"]):
-        return ButtonStyle.DANGER
-    if any(x in t_lower for x in ["confirm", "yes", "save", "add", "✅", "➕", "success", "join", "unlock", "free", "paid", "special", "🎁", "🚀", "i read & accept", "generate link", "claim", "mark live", "unblock", "verify"]):
-        return ButtonStyle.SUCCESS
-    if any(x in t_lower for x in ["refresh", "🔄", "leaderboard", "🏆", "manage", "⚙️", "wallet", "💳", "my batches", "all batches", "next", "prev", "▶", "◀", "launch", "🧠", "open", "test bot", "🤖", "check live status", "send join request", "request access", "apply"]):
-        return ButtonStyle.PRIMARY
-    return ButtonStyle.DEFAULT
+_BOT_DANGER_KEYWORDS = (
+    "delete", "cancel", "remove", "ban", "kick", "lockdown", "❌", "🗑", "🛑", "🚫",
+    "hard delete", "empty batch", "close", "exit", "logout", "lock",
+)
+_BOT_SUCCESS_KEYWORDS = (
+    "confirm", "yes", "save", "add", "✅", "➕", "success", "join", "unlock", "free",
+    "paid", "special", "🎁", "🚀", "i read & accept", "generate link", "claim",
+    "mark live", "unblock", "verify", "refer", "accept",
+)
+_BOT_PRIMARY_KEYWORDS = (
+    "refresh", "🔄", "leaderboard", "🏆", "manage", "⚙️", "wallet", "💳",
+    "my batches", "all batches", "next", "prev", "▶", "◀", "launch", "🧠", "open",
+    "test bot", "🤖", "check live status", "send join request", "request access",
+    "apply", "broadcast", "sms", "resend", "copy", "📋", "demands", "🗳️",
+)
 
 def _style_inline_markup(reply_markup):
     """Apply native Telegram ButtonStyle colors via telepyro_plus without stripping user_id/url/pay/callbacks."""
@@ -41,27 +48,16 @@ def _style_inline_markup(reply_markup):
             pyrogram.types.RichMessageButton,
             pyrogram.types.InlineKeyboardButton,
         )
-        if isinstance(reply_markup, rich_types) or (hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard):
-            reply_markup = tp.to_inline_keyboard(reply_markup)
-        else:
+        if not (isinstance(reply_markup, rich_types) or (hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard)):
             return reply_markup
 
-        if not reply_markup or not reply_markup.inline_keyboard:
-            return reply_markup
-
-        styled_rows = []
-        for row in reply_markup.inline_keyboard:
-            new_row = []
-            for b in row:
-                cur_style = getattr(b, "style", ButtonStyle.DEFAULT)
-                if cur_style == ButtonStyle.DEFAULT or cur_style is None:
-                    inferred = _infer_button_style(getattr(b, "text", ""))
-                    if inferred != ButtonStyle.DEFAULT:
-                        b.style = inferred
-                new_row.append(b)
-            if new_row:
-                styled_rows.append(new_row)
-        return pyrogram.types.InlineKeyboardMarkup(styled_rows)
+        return tp.style_keyboard(
+            reply_markup,
+            semantic=True,
+            primary_keywords=_BOT_PRIMARY_KEYWORDS,
+            success_keywords=_BOT_SUCCESS_KEYWORDS,
+            danger_keywords=_BOT_DANGER_KEYWORDS,
+        ) or reply_markup
     except Exception:
         return reply_markup
 
@@ -558,7 +554,14 @@ async def _run_pyrogram_engine():
         is_support = bool(message.chat and str(message.chat.id) == str(getattr(config, "SUPPORT_GROUP_ID", 0)))
         if not is_support:
             if message.text and message.text.startswith("/"):
-                return await message.reply_text("❓ **Unknown Command.**\nMain Menu kholne ke liye /start dabayein.", parse_mode=ParseMode.MARKDOWN)
+                unknown_card = tp.card(
+                    "❓ Unknown Command",
+                    blocks=[
+                        tp.callout("Yeh command recognize nahi hui. Main Menu open karne ke liye niche button dabayein ya /start bhejein.", kind="warn")
+                    ],
+                    buttons_rows=[tp.buttons(tp.btn("🏠 Open Main Menu", "u_main", style=tp.Style.PRIMARY))],
+                )
+                return await tp.reply(message, unknown_card)
             if message.caption and message.caption.startswith("/"): return
         await H.main_message_handler(client, message)
 
@@ -657,13 +660,29 @@ async def _run_pyrogram_engine():
 
     try:
         if OWNER_ID:
-            await app.send_message(
-                int(OWNER_ID), 
-                "🟢 **BOT IS LIVE ON HUGGING FACE (PYROGRAM MODE)!**\n\n"
-                "⚡ **Status:** `Running Smoothly without Proxy`\n"
-                "🛡️ **Engine:** `All Handlers & Web Dashboard 100% Fixed`\n"
-                "💡 *Send /ping to test speed!*"
+            boot_card = tp.card(
+                "🟢 BOT IS LIVE!",
+                subtitle="MTProto Socket Engine Operational",
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Status": tp.badge("ONLINE", "live"),
+                            "Datacenter": f"DC{current_dc}",
+                            "Engine": f"Kurigram {pyrogram.__version__}",
+                            "UI Kit": f"TelePyro+ {tp.__version__}",
+                        },
+                        code_values=True,
+                    ),
+                    tp.callout("All handlers, Web Dashboard & TelePyro+ 1.2.0 Rich Cards are ready!", kind="success"),
+                ],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("⚙️ Open Terminal", "dash_home", style=tp.Style.PRIMARY),
+                        tp.btn("🔒 Security", "dash_locks", style=tp.Style.SUCCESS),
+                    )
+                ],
             )
+            await tp.send(app, int(OWNER_ID), boot_card)
     except Exception as e:
         print(f"⚠️ Owner alert failed: {e}", flush=True)
 

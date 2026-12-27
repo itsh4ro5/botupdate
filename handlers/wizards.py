@@ -295,25 +295,27 @@ async def wizard_callback(client: Client, q: CallbackQuery):
             ADMIN_WIZARD[uid]["step"] = "ask_price"
             ADMIN_WIZARD[uid]["cid"] = cid
             ADMIN_WIZARD[uid]["cname"] = cname
-            cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-            await q.edit_message_text(
-                f"✅ **Batch Moved to PAID!**\n\n"
-                f"💰 **Step 4:** '{cname}' ki Price / Fee kitni hai?\n(Example: `₹499`, `₹199 / Month`, etc.):\n\n*(Type /cancel to abort)*",
-                reply_markup=cancel_kb,
-                parse_mode=ParseMode.MARKDOWN,
+            price_card = tp.card(
+                "✅ Batch Moved to PAID!",
+                blocks=[
+                    tp.callout(f"Step 4: '{cname}' ki Price / Fee kitni hai? (Example: ₹499 ya ₹199 / Month)", kind="info"),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, price_card)
             return
         elif target_type == "special":
             ADMIN_WIZARD[uid]["step"] = "ask_coin"
             ADMIN_WIZARD[uid]["cid"] = cid
             ADMIN_WIZARD[uid]["cname"] = cname
-            cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-            await q.edit_message_text(
-                f"✅ **Batch Moved to SPECIAL!**\n\n"
-                f"  **Step 4:** '{cname}' ko unlock karne ke liye kitne Coins chahiye?\nSirf number bhejein (e.g. `3`):\n\n*(Type /cancel to abort)*",
-                reply_markup=cancel_kb,
-                parse_mode=ParseMode.MARKDOWN,
+            coin_card = tp.card(
+                "✅ Batch Moved to SPECIAL!",
+                blocks=[
+                    tp.callout(f"Step 4: '{cname}' ko unlock karne ke liye kitne Coins chahiye? Sirf number bhejein (e.g. 3).", kind="info"),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, coin_card)
             return
 
         sg_success, sg_code = await _check_and_setup_supergroup_announcements(client, cid, cname)
@@ -359,12 +361,12 @@ async def wizard_message(client: Client, message: Message):
             raw_text = message.text.strip()
             cid = int(raw_text)
         except ValueError:
-            cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-            await message.reply_text(
-                "❌ Error: Valid numeric Channel ID bhejein (jaise `-1001234567890`).\n\n*(Type /cancel to abort)*",
-                reply_markup=cancel_kb,
-                parse_mode=ParseMode.MARKDOWN
+            err_id_card = tp.card(
+                "❌ Invalid Numeric ID",
+                blocks=[tp.callout("Valid numeric Channel ID bhejein (jaise -1001234567890) ya Cancel karein.", kind="danger")],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
             )
+            await send_card_reply(client, message, err_id_card)
             return True
 
         # --- DUPLICATE BATCH CHECK ---
@@ -392,26 +394,31 @@ async def wizard_message(client: Client, message: Message):
             ADMIN_WIZARD[uid]["existing_type"] = existing_type
             ADMIN_WIZARD[uid]["existing_cat"] = existing_cat
 
-            kb = InlineKeyboardMarkup([
-                [InlineKeyboardButton("🔄 Yes, Update & Move Batch", callback_data=f"wiz_dup_update_{cid}")],
-                [InlineKeyboardButton("❌ Cancel (Keep Existing)", callback_data="wiz_dup_cancel")]
-            ])
-
-            warn_text = (
-                f"⚠️ **BATCH ALREADY REGISTERED / PEHLE SE EXIST KARTA HAI!**\n"
-                f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"📦 **Batch Name:** `{existing_name}`\n"
-                f"🆔 **Channel ID:** `{cid}`\n"
-                f"🏷️ **Current Type:** `{existing_type.upper()}`\n"
-                f"📂 **Current Category:** `{existing_cat}`\n\n"
-                f"Aap ise dobara upload karne ki koshish kar rahe the:\n"
-                f"➤ Target Type: **{state['type'].upper()}**\n"
-                f"➤ Target Category: **{state['category']}**\n\n"
-                f"💡 **Duplicate Rokne Ke Liye:**\n"
-                f"• Agar category ya type change karna chahte hain toh **'Update & Move'** dabayein.\n"
-                f"• Agar bhool se upload ho raha tha toh **'Cancel'** dabayein taaki duplicate batch na bane!"
+            dup_card = tp.card(
+                "⚠️ Batch Already Registered!",
+                subtitle=str(existing_name),
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Channel ID": str(cid),
+                            "Current Tier": existing_type.upper(),
+                            "Current Category": str(existing_cat),
+                            "Target Tier": state["type"].upper(),
+                            "Target Category": str(state["category"]),
+                        },
+                        code_values=True,
+                    ),
+                    tp.callout(
+                        "Duplicate rokne ke liye: category/type badalna ho toh 'Update & Move' dabayein, warna 'Cancel' karein!",
+                        kind="warn",
+                    ),
+                ],
+                buttons_rows=[
+                    tp.buttons(tp.btn("🔄 Yes, Update & Move Batch", f"wiz_dup_update_{cid}", style=tp.Style.SUCCESS)),
+                    tp.buttons(tp.btn("❌ Cancel (Keep Existing)", "wiz_dup_cancel", style=tp.Style.DANGER)),
+                ],
             )
-            await message.reply_text(warn_text, reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
+            await send_card_reply(client, message, dup_card)
             return True
 
         try:
@@ -439,12 +446,15 @@ async def wizard_message(client: Client, message: Message):
                 ADMIN_WIZARD[uid]["step"] = "ask_price"
                 ADMIN_WIZARD[uid]["cid"] = cid
                 ADMIN_WIZARD[uid]["cname"] = cname
-                cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-                await message.reply_text(
-                    f"💰 **Step 4:** '{cname}' ki Price / Fee kitni hai?\n(Example: `₹499`, `₹199 / Month`, etc.):\n\n*(Type /cancel to abort)*",
-                    reply_markup=cancel_kb,
-                    parse_mode=ParseMode.MARKDOWN,
+                ask_price_card = tp.card(
+                    "💰 Step 4: Set Paid Batch Fee",
+                    blocks=[
+                        tp.kv_table({"Batch": str(cname), "ID": str(cid)}, code_values=True),
+                        tp.callout("Is batch ki Price / Fee bhejein (Example: ₹499 ya ₹199 / Month).", kind="info"),
+                    ],
+                    buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
                 )
+                await send_card_reply(client, message, ask_price_card)
                 return True
 
             # Special batches: ab yahan ruk kar unlock-coin cost poochenge
@@ -452,12 +462,15 @@ async def wizard_message(client: Client, message: Message):
                 ADMIN_WIZARD[uid]["step"] = "ask_coin"
                 ADMIN_WIZARD[uid]["cid"] = cid
                 ADMIN_WIZARD[uid]["cname"] = cname
-                cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-                await message.reply_text(
-                    f"🪙 **Step 4:** '{cname}' ko unlock karne ke liye kitne Coins chahiye?\nSirf number bhejein (e.g. `3`):\n\n*(Type /cancel to abort)*",
-                    reply_markup=cancel_kb,
-                    parse_mode=ParseMode.MARKDOWN,
+                ask_coin_card = tp.card(
+                    "🪙 Step 4: Set Unlock Coin Cost",
+                    blocks=[
+                        tp.kv_table({"Batch": str(cname), "ID": str(cid)}, code_values=True),
+                        tp.callout("Unlock karne ke liye kitne Study Coins chahiye? Sirf number bhejein (e.g. 3).", kind="info"),
+                    ],
+                    buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
                 )
+                await send_card_reply(client, message, ask_coin_card)
                 return True
 
             sg_success, sg_code = await _check_and_setup_supergroup_announcements(client, cid, cname)
@@ -717,14 +730,15 @@ async def wizard_message(client: Client, message: Message):
             return await message.reply_text("❌ Error: Numeric Channel ID bhejein (jaise `-1001234567890`).\n\n*(Type /cancel to abort)*")
         ADMIN_WIZARD[uid]["step"] = "topicarr_dest"
         ADMIN_WIZARD[uid]["source_id"] = source_id
-        cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-        await message.reply_text(
-            f"✅ **Source Channel ID:** `{source_id}`\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"👉 **Step 2/4:** Ab **Destination Supergroup ID** bhejein jahan topics banakar files forward karni hain (e.g. `-1009876543210`):\n\n"
-            f"*(Destination Supergroup me Topics mode ON hona chahiye aur Bot/Userbot ko Admin permissions honi chahiye)*",
-            reply_markup=cancel_kb,
-            parse_mode=ParseMode.MARKDOWN
+        t2_card = tp.card(
+            "🗂️ Topic Arranger — Step 2/4",
+            blocks=[
+                tp.kv_table({"Source Channel ID": str(source_id)}, code_values=True),
+                tp.callout("Ab Destination Supergroup ID bhejein jahan topics banakar files forward karni hain (Topics ON & Admin required).", kind="info"),
+            ],
+            buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
         )
+        await send_card_reply(client, message, t2_card)
         return True
 
     elif state["step"] == "topicarr_dest":
@@ -734,16 +748,15 @@ async def wizard_message(client: Client, message: Message):
             return await message.reply_text("❌ Error: Numeric Supergroup ID bhejein (jaise `-1009876543210`).\n\n*(Type /cancel to abort)*")
         ADMIN_WIZARD[uid]["step"] = "topicarr_tag"
         ADMIN_WIZARD[uid]["dest_id"] = dest_id
-        cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-        await message.reply_text(
-            f"✅ **Destination Group ID:** `{dest_id}`\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"👉 **Step 3/4:** Topic kis tag/prefix se extract karna hai?\n\n"
-            f"• Agar caption me `Topic: Current Affairs` ya `Topic: Polity` likha hai, toh simply `Topic:` ya `Topic` bhejein.\n"
-            f"• Default `Topic:` use karne ke liye `0` ya `Topic:` bhejein.\n\n"
-            f"💡 *Bot caption se topic name automatically read karke usi naam ka topic destination supergroup me create karega.*",
-            reply_markup=cancel_kb,
-            parse_mode=ParseMode.MARKDOWN
+        t3_card = tp.card(
+            "🗂️ Topic Arranger — Step 3/4",
+            blocks=[
+                tp.kv_table({"Destination Group ID": str(dest_id)}, code_values=True),
+                tp.callout("Topic kis prefix/tag se extract karna hai? (e.g. Topic: ya default ke liye 0 bhejein).", kind="info"),
+            ],
+            buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
         )
+        await send_card_reply(client, message, t3_card)
         return True
 
     elif state["step"] == "topicarr_tag":
@@ -751,16 +764,15 @@ async def wizard_message(client: Client, message: Message):
         topic_tag = "Topic:" if raw_tag in ["0", ""] else raw_tag
         ADMIN_WIZARD[uid]["step"] = "topicarr_range"
         ADMIN_WIZARD[uid]["topic_tag"] = topic_tag
-        cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel Wizard", callback_data="wiz_cancel")]])
-        await message.reply_text(
-            f"🏷️ **Extraction Tag:** `{topic_tag}`\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"👉 **Step 4/4:** Scan Range kya rakhni hai?\n\n"
-            f"• **Poora Channel Scan:** `ALL` ya `0` bhejein (Bot automatically 1 se lekar latest message tak poora channel scan karega)\n"
-            f"• **Custom Range:** `StartID EndID` bhejein (Example: `100 2500`)\n\n"
-            f"*(Type /cancel to abort)*",
-            reply_markup=cancel_kb,
-            parse_mode=ParseMode.MARKDOWN
+        t4_card = tp.card(
+            "🗂️ Topic Arranger — Step 4/4",
+            blocks=[
+                tp.kv_table({"Extraction Tag": str(topic_tag)}, code_values=True),
+                tp.callout("Scan Range bhejein: poora channel scan ke liye ALL (ya 0), custom ke liye 'StartID EndID' (e.g. 100 2500).", kind="tip"),
+            ],
+            buttons_rows=[tp.buttons(tp.btn("❌ Cancel Wizard", "wiz_cancel", style=tp.Style.DANGER))],
         )
+        await send_card_reply(client, message, t4_card)
         return True
 
     elif state["step"] == "topicarr_range":

@@ -56,6 +56,7 @@ from bot_api_bridge import (
     build_batch_details_widget,
     build_leaderboard_widget,
     to_pyrogram_markup,
+    widget_to_rich_card,
 )
 
 logger = logging.getLogger(__name__)
@@ -285,13 +286,13 @@ async def general_callback(client: Client, q: CallbackQuery):
                 "setreqnote": "📝 **SET BATCH REQUEST CUSTOM NOTE**\n\nNaya note message bhejein jo users ko batch demand karte waqt show hoga:\n(Example: `Admin abhi busy hain, kripya thoda dhairya rakhein...`):",
                 "setprice": "💰 **SET PAID BATCH PRICE**\n\nFormat: `<BATCH_ID> <PRICE>`\n(Example: `-100123456789 ₹499`):",
             }
-            await q.edit_message_text(
-                f"  **INPUT REQUIRED FOR: {cmd_name.upper()}**\n\n{prompts.get(cmd_name, 'Send input:')}",
-                reply_markup=InlineKeyboardMarkup([[
-                    InlineKeyboardButton("❌ Cancel Input", callback_data="dash_home")
-                ]]),
-                parse_mode=ParseMode.MARKDOWN,
+            prompt_text = str(prompts.get(cmd_name, "Send input:")).replace("**", "")
+            input_card = tp.card(
+                f"⌨️ Input Required: {cmd_name.upper()}",
+                blocks=[tp.callout(prompt_text, kind="info")],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel Input", "dash_home", style=tp.Style.DANGER))],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, input_card)
 
         # =====================================================================
         # 🎁 GIFT COIN (Owner/Admin tool — 2-step wizard: ask UID, then amount)
@@ -301,11 +302,12 @@ async def general_callback(client: Client, q: CallbackQuery):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             await q.answer()
             ADMIN_WIZARD[uid] = {"step": "giftcoin_uid"}
-            await q.edit_message_text(
-                "🎁 **Gift Coin**\n\nJis user ko coins gift karne hain, uska User ID bhejein:",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel", callback_data="dash_home")]]),
-                parse_mode=ParseMode.MARKDOWN,
+            gc_card = tp.card(
+                "🎁 Gift Study Coins",
+                blocks=[tp.callout("Jis student ko coins gift karne hain, uska User ID chat me bhejein.", kind="info")],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel", "dash_home", style=tp.Style.DANGER))],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, gc_card)
 
         elif data.startswith("giftcoin_direct_"):
             if not is_admin(uid):
@@ -316,10 +318,15 @@ async def general_callback(client: Client, q: CallbackQuery):
                 return await q.answer("❌ User database me nahi mila.", show_alert=True)
             await q.answer()
             ADMIN_WIZARD[uid] = {"step": "giftcoin_amount", "target": target}
-            await q.message.reply_text(
-                f"🎁 User `{target}` ko kitne Coins gift karne hain? (Number bhejein, e.g. `5`)",
-                parse_mode=ParseMode.MARKDOWN,
+            gc_amt_card = tp.card(
+                "🎁 Enter Gift Coin Amount",
+                blocks=[
+                    tp.kv_table({"Target Student": str(target)}, code_values=True),
+                    tp.callout("Kitne Coins gift karne hain? Number bhejein (e.g. 5).", kind="info"),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel", "dash_home", style=tp.Style.DANGER))],
             )
+            await send_card_reply(client, q.message, gc_amt_card)
 
         elif data.startswith("t_user_txt_"):
             if not is_admin(uid):
@@ -444,20 +451,24 @@ async def general_callback(client: Client, q: CallbackQuery):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             await q.answer()
-            info_text = (
-                "📥 **RESTORE OLD BATCHES FROM BACKUP**\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                "Aap apne purane erased batches ko Userbot ke zariye bot me auto-add aur admin promote kar sakte hain.\n\n"
-                "📌 **Step-by-Step Guide:**\n"
-                "1️⃣ Apna saved MongoDB/JSON backup file chat me **Document (📎 File)** ke taur par send karein.\n"
-                "2️⃣ File ke caption me `/restorebatches` likhein aur send karein.\n"
-                "3️⃣ Bot automatic backup file download karke restore engine start kar dega!\n\n"
-                "🛡️ **Safety Guarantee:**\n"
-                "• Jo batches aapne abhi manually upload ya update kiye hain, wo **100% waise hi surakshit rahenge** (overwrite nahi honge).\n"
-                "• Sirf missing batches Userbot ke through channels me join honge, bot ko add & all permissions ke sath promote karenge, aur unki original categories restore ho jayengi!"
+            restore_card = tp.card(
+                "📥 Restore Old Batches From Backup",
+                subtitle="Auto-Restore & Admin Promotion Engine",
+                blocks=[
+                    tp.timeline([
+                        ("done", "Step 1: Send Backup File", "MongoDB/JSON backup file chat me Document bhejein"),
+                        ("active", "Step 2: Add Caption", "File ke caption me /restorebatches likh kar send karein"),
+                        ("pending", "Step 3: Auto-Restore", "Missing batches Userbot join + Bot admin auto-set!"),
+                    ]),
+                    tp.callout(
+                        "Existing manual batches 100% safe rahenge (overwrite nahi honge); sirf missing batches aur unki original categories restore hongi.",
+                        title="🛡️ Safety Guarantee",
+                        kind="success",
+                    ),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("🔙 Back to Database Tools", "dash_db", style=tp.Style.DANGER))],
             )
-            kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Database Tools", callback_data="dash_db")]])
-            await q.edit_message_text(info_text, reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, restore_card)
 
         # =====================================================================
         # 📋 BATCH REQUESTS DEMANDS & CHECKLIST TRACKER (TelePyro+ Table Console)
@@ -1014,11 +1025,11 @@ async def general_callback(client: Client, q: CallbackQuery):
 
             await send_ephemeral_reply(q.id, f"🎉 Mubarak ho! +{pts} Coins successfully aapke wallet me add ho gaye! 💎", chat_id=q.message.chat.id)
 
-            # Live update card counter
+            # Live update rich card counter
             try:
-                card = build_giveaway_claim_card(code, pts, max_uses, len(used_by))
-                pyro_kb = to_pyrogram_markup(card["reply_markup"])
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
+                from .economy import build_giveaway_rich_card
+                gw_card = build_giveaway_rich_card(code, pts, max_uses, len(used_by), include_admin_actions=False)
+                await tp.safe_edit(client, q.message.chat.id, q.message.id, gw_card)
             except Exception as e:
                 logger.debug(f"Live update card error: {e}")
 
@@ -1063,15 +1074,15 @@ async def general_callback(client: Client, q: CallbackQuery):
             used_count = len(v_data.get("used_by", []))
 
             await send_ephemeral_reply(q.id, f"🚀 Broadcasting Giveaway '{code}' to all active users...", chat_id=q.message.chat.id)
-            
-            card = build_giveaway_claim_card(code, pts, max_uses, used_count)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
+
+            from .economy import build_giveaway_rich_card
+            gw_card = build_giveaway_rich_card(code, pts, max_uses, used_count, include_admin_actions=False)
 
             targets = list(DB.get("USER_DATA", {}).keys())
             sent_count = 0
             for t_uid in targets:
                 try:
-                    await client.send_message(int(t_uid), card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
+                    await tp.send(client, int(t_uid), gw_card)
                     sent_count += 1
                     await asyncio.sleep(0.04)
                 except FloodWait as fw:
@@ -1126,23 +1137,30 @@ async def general_callback(client: Client, q: CallbackQuery):
             tg_url = f"https://t.me/share/url?url={urllib.parse.quote(batch_link)}&text={urllib.parse.quote(share_msg)}"
             wa_url = f"https://api.whatsapp.com/send?text={urllib.parse.quote(share_msg)}"
 
-            kb = InlineKeyboardMarkup([
-                [InlineKeyboardButton("✈️ Send to Telegram", url=tg_url)],
-                [InlineKeyboardButton("💬 Send to WhatsApp", url=wa_url)],
-                [InlineKeyboardButton("🔙 Back to Main Menu", callback_data="u_main")]
-            ])
-
+            share_card = tp.card(
+                "🎯 Share Batch & Earn +1 Coin",
+                subtitle=str(bname),
+                blocks=[
+                    tp.kv_table({"Direct Share Link": batch_link}, code_values=True),
+                    tp.callout(
+                        "Jab aapka dost is link par click karke bot start karega aur rules follow karega, "
+                        "toh usse direct yahi batch dikhega aur aapko +1 Referral Coin milega!",
+                        kind="tip",
+                    ),
+                ],
+                buttons_rows=[
+                    tp.buttons(tp.copy_btn("📋 1-Tap Copy Share Link", batch_link, style=tp.Style.PRIMARY)),
+                    tp.buttons(
+                        tp.url_btn("✈️ Send to Telegram", tg_url, style=tp.Style.SUCCESS),
+                        tp.url_btn("💬 Send to WhatsApp", wa_url, style=tp.Style.SUCCESS),
+                    ),
+                    tp.buttons(tp.btn("🔙 Back to Main Menu", "u_main", style=tp.Style.DANGER)),
+                ],
+            )
             try:
-                await q.edit_message_text(
-                    f"🎯 **Share Link Ready for:**\n`{bname}`\n\n"
-                    f"🔗 **Your Direct Share Link:**\n`{batch_link}`\n\n"
-                    "💡 *Jab aapka dost is link par click karke bot start karega aur mandatory rules follow karega, toh usse direct yahi batch dikhega aur aapko +1 Referral Coin milega!*",
-                    reply_markup=kb,
-                    parse_mode=ParseMode.MARKDOWN,
-                    disable_web_page_preview=True
-                )
+                await tp.safe_edit(client, q.message.chat.id, q.message.id, share_card)
             except Exception:
-                await client.send_message(uid, f"🎯 **Share Link Ready!**\n\n🔗 `{batch_link}`", reply_markup=kb)
+                await tp.send(client, uid, share_card)
 
         # --- MY INFO / LIVE STUDENT WALLET VIEW ---
         elif data == "my_info":
@@ -1186,12 +1204,13 @@ async def general_callback(client: Client, q: CallbackQuery):
                 or int(uid) in DB.get("ADMINS", [])
             )
             widget = build_batch_details_widget(cid, uid, user_has_access=has_access)
-            pm = to_pyrogram_markup(widget.get("reply_markup"))
+            rich_inspect = widget_to_rich_card(widget)
             try:
-                await q.edit_message_text(widget["text"], reply_markup=pm, parse_mode=ParseMode.HTML)
-                await q.answer()
-            except MessageNotModified:
-                await q.answer("✅ Batch details up-to-date!", show_alert=False)
+                res = await tp.safe_edit(client, q.message.chat.id, q.message.id, rich_inspect)
+                if res is None:
+                    await q.answer("✅ Batch details up-to-date!", show_alert=False)
+                else:
+                    await q.answer()
             except Exception as e:
                 logger.error(f"Error inspecting batch: {e}")
                 await q.answer()
@@ -1397,14 +1416,16 @@ async def general_callback(client: Client, q: CallbackQuery):
             w_votes = winner_data.get("votes", 0)
 
             try:
-                await client.send_message(
-                    int(winner_id),
-                    f"🏆 **CONGRATULATIONS! YOU WON THE FREE BATCH GIVEAWAY!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"Aapne sabse zyada **{w_votes} Votes** jeetkar Free Batch Contest jeet liya hai! 🎉\n"
-                    f"🎯 **Your Batch:** `{w_batch}`\n\n"
-                    f"Admin aapke topic me free batch access turant approve kar rahe hain! 🚀",
-                    parse_mode=ParseMode.MARKDOWN
+                winner_card = tp.card(
+                    "🏆 YOU WON THE FREE BATCH GIVEAWAY!",
+                    blocks=[
+                        tp.callout(f"Aapne sabse zyada {w_votes} Votes jeetkar Free Batch Contest jeet liya hai!", kind="success"),
+                        tp.kv_table({"Winning Batch": str(w_batch), "Total Votes": str(w_votes)}, code_values=True),
+                        tp.callout("Admin aapke support topic me free batch access turant approve kar rahe hain! 🚀", kind="info"),
+                    ],
+                    buttons_rows=[tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.PRIMARY))],
                 )
+                await send_rich_with_effect(client, int(winner_id), winner_card)
             except Exception:
                 pass
 

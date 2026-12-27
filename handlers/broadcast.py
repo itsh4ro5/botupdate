@@ -101,10 +101,10 @@ async def get_batch_broadcast_kb(client: Client, cid: int, cname: str):
     deep_link = f"https://t.me/{bot_username}?start=batch_{cid}"
     share_text = f"🔥 Check out new batch: {cname} on our Bot!"
     share_url = f"https://t.me/share/url?url={urllib.parse.quote(deep_link)}&text={urllib.parse.quote(share_text)}"
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🚀 Get Access Here", url=deep_link, style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton("📢 Share Batch", url=share_url, style=ButtonStyle.SUCCESS)],
-    ])
+    return tp.inline_markup(
+        [tp.inline_btn("🚀 Get Access Here", url=deep_link, style=tp.Style.PRIMARY)],
+        [tp.inline_btn("📢 Share Batch", url=share_url, style=tp.Style.SUCCESS)],
+    )
 
 
 async def build_batch_announcement_rich_post(
@@ -145,11 +145,11 @@ async def build_batch_announcement_rich_post(
     elif b_type.lower() == 'paid' and paid_price:
         cost_text = str(paid_price)
 
-    # 1. Standard Fallback Keyboard
-    kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🚀 Get Access Here", url=deep_link, style=ButtonStyle.PRIMARY)],
-        [InlineKeyboardButton("📢 Share Batch", url=share_url, style=ButtonStyle.SUCCESS)],
-    ])
+    # 1. TelePyro+ 1.2.0 Styled Inline Fallback Keyboard
+    kb = tp.inline_markup(
+        [tp.inline_btn("🚀 Get Access Here", url=deep_link, style=tp.Style.PRIMARY)],
+        [tp.inline_btn("📢 Share Batch", url=share_url, style=tp.Style.SUCCESS)],
+    )
 
     # 2. Standard Fallback HTML Caption
     cost_line = f"\n💰 <b>Price / Cost:</b> <code>{cost_text}</code>" if cost_text else ""
@@ -1276,23 +1276,33 @@ async def cmd_setup_announcements(client: Client, message: Message):
     doc_io = io.BytesIO(report_content.encode("utf-8"))
     doc_io.name = "supergroups_permissions_audit.txt"
 
-    summary_caption = (
-        "📊 **Supergroup & Channel Permissions Audit Report**\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"👥 **Supergroups Audited:** `{len(supergroups_audit)}`\n"
-        f"📢 **Channels Audited:** `{len(channels_audit)}`\n"
-        f"📌 **Announcements Topics Created:** `{topics_created}` new (`{topics_existing}` active)\n"
-        f"⚠️ **Attention Needed:** `{sg_attention_count} groups` require permissions.\n\n"
-        "📎 **Audit file attached:** Open `supergroups_permissions_audit.txt` to see exactly which permissions to grant!\n\n"
-        "💡 *Tip: Agar koi supergroup audit me na dikhe to us group me `/addgroup` likhein ya private me `/addgroup <chat_id>` bhejein.*"
+    summary_card = tp.card(
+        "📊 Supergroup & Channel Audit Report",
+        blocks=[
+            tp.kv_table(
+                {
+                    "Supergroups Audited": str(len(supergroups_audit)),
+                    "Channels Audited": str(len(channels_audit)),
+                    "Topics Created": f"{topics_created} new ({topics_existing} active)",
+                    "Attention Needed": f"{sg_attention_count} group(s)",
+                },
+                code_values=True,
+            ),
+            tp.callout(
+                "Audit file attached: supergroups_permissions_audit.txt. "
+                "Koi supergroup missing ho toh group me /addgroup likhein.",
+                kind="info",
+            ),
+        ],
     )
 
     try:
-        await client.send_document(
-            chat_id=message.chat.id,
-            document=doc_io,
-            caption=summary_caption,
-            parse_mode=ParseMode.MARKDOWN
+        await tp.send_document(
+            client,
+            message.chat.id,
+            doc_io,
+            summary_card,
+            message_thread_id=getattr(message, "message_thread_id", None),
         )
         try:
             await status_msg.delete()

@@ -113,14 +113,24 @@ async def cmd_gendemo(client: Client, message: Message):
         
         # Optionally send it directly to the user
         try:
-            await client.send_message(
-                target_uid,
-                f"🎁 **Admin granted you Demo Access!**\n\n"
-                f"📦 **Batch:** `{bname}`\n"
-                f"⏱ **Time Limit:** `3 Hours`\n\n"
-                f"🔗 Click below to join instantly. **Link expires in 3 hours and works only once.**",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🚀 Join Demo Batch", url=link)]])
+            demo_card = tp.card(
+                "🎁 Admin Granted Demo Access!",
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Batch": str(bname),
+                            "Access Type": tp.badge("3H DEMO", "info"),
+                            "Expires In": tp.countdown(timedelta(hours=3)),
+                        },
+                    ),
+                    tp.callout("Niche diye gaye button par tap karke turant join karein. Link sirf 1-time valid hai!", kind="success"),
+                ],
+                buttons_rows=[
+                    tp.buttons(tp.url_btn("🚀 Join Demo Batch", link, style=tp.Style.SUCCESS)),
+                    tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+                ],
             )
+            await send_rich_with_effect(client, target_uid, demo_card)
         except Exception:
             pass # User might have bot blocked
             
@@ -801,31 +811,38 @@ async def cmd_setcategory(client: Client, message: Message):
     if not hasattr(client, "user_data_store"):
         client.user_data_store = {}
     client.user_data_store["setcat_ids"] = ids
-    kb = [
-        [InlineKeyboardButton(f"📁 {c}", callback_data=f"setextcat_{i}")]
-        for i, c in enumerate(DB.get("CATEGORIES", DEFAULT_CATEGORIES))
-    ]
-    await message.reply_text(
-        f"  **{len(ids)} Batches** detect hue hain.\nIn sabhi ke liye nayi category select karein:",
-        reply_markup=InlineKeyboardMarkup(kb),
-        parse_mode=ParseMode.MARKDOWN,
+    cat_btns = [tp.btn(f"📁 {c}", f"setextcat_{i}", style=tp.Style.PRIMARY) for i, c in enumerate(DB.get("CATEGORIES", DEFAULT_CATEGORIES))]
+    setcat_card = tp.card(
+        "🏷️ Select Target Category",
+        blocks=[
+            tp.kv_table({"Detected Batches": f"{len(ids)} Batch(es)"}, code_values=True),
+            tp.callout("In sabhi batches ke liye nayi category niche se select karein:", kind="info"),
+        ],
+        buttons_rows=[
+            *tp.button_grid(cat_btns, cols=2),
+            tp.buttons(tp.btn("❌ Cancel", "dash_home", style=tp.Style.DANGER)),
+        ],
     )
+    await send_card_reply(client, message, setcat_card)
 
 
 async def cmd_delcat(client: Client, message: Message):
     if not is_admin_msg(message):
         return
-    kb = [
-        [InlineKeyboardButton(f"🗑️ Delete: {c}", callback_data=f"delcat_{i}")]
+    del_btns = [
+        tp.btn(f"🗑️ {c}", f"delcat_{i}", style=tp.Style.DANGER)
         for i, c in enumerate(DB.get("CATEGORIES", DEFAULT_CATEGORIES))
         if c != "Other Batches"
     ]
-    kb.append([InlineKeyboardButton("❌ Cancel", callback_data="dash_home")])
-    await message.reply_text(
-        "  **Delete Category:**",
-        reply_markup=InlineKeyboardMarkup(kb),
-        parse_mode=ParseMode.MARKDOWN,
+    delcat_card = tp.card(
+        "🗑️ Delete Category",
+        blocks=[tp.callout("Jis category ko delete karna hai us par tap karein ('Other Batches' protected rahega):", kind="warn")],
+        buttons_rows=[
+            *tp.button_grid(del_btns, cols=2),
+            tp.buttons(tp.btn("❌ Cancel", "dash_home", style=tp.Style.DEFAULT)),
+        ],
     )
+    await send_card_reply(client, message, delcat_card)
 
 
 async def cmd_batch_stats(client: Client, message: Message):
@@ -1128,20 +1145,28 @@ async def cmd_approve_demo(client: Client, message: Message):
         await save_data_async()
 
         bname = DB.get("ALL_CHATS", {}).get(batch_id, f"Batch {batch_id}")
-        kb = []
+        btn_rows = []
         if direct_link:
-            kb.append([InlineKeyboardButton("🚀 Join Demo Batch", url=direct_link)])
-        kb.append([InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")])
+            btn_rows.append(tp.buttons(tp.url_btn("🚀 Join Demo Batch", direct_link, style=tp.Style.SUCCESS)))
+        btn_rows.append(tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)))
 
-        user_msg = (
-            f"🎉 <b>Congratulations!</b>\n\n"
-            f"Aapki request <b>{bname}</b> ke liye approve ho gayi hai.\n\n"
-            f"🏷️ <b>Access Type:</b> Demo Trial\n"
-            f"⏳ <b>Duration:</b> <code>{hours} Hours</code>\n\n"
-            f"👉 <b>Neeche diye gaye button par click karke turant join karein:</b>"
+        user_demo_card = tp.card(
+            "🎉 Demo Access Approved!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Batch": str(bname),
+                        "Access Type": tp.badge("DEMO TRIAL", "info"),
+                        "Duration": f"{hours} Hours",
+                        "Expires In": tp.countdown(timedelta(seconds=max(60, int(float(hours) * 3600)))),
+                    },
+                ),
+                tp.callout("Niche diye gaye button par click karke turant join karein!", kind="success"),
+            ],
+            buttons_rows=btn_rows,
         )
         try:
-            await client.send_message(target_uid, user_msg, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.HTML)
+            await send_rich_with_effect(client, target_uid, user_demo_card)
         except Exception as e_user:
             logger.error(f"User demo notification failed: {e_user}")
 
@@ -1228,20 +1253,29 @@ async def cmd_approve_perm(client: Client, message: Message):
 
         bname = DB.get("ALL_CHATS", {}).get(batch_id, f"Batch {batch_id}")
 
-        kb = []
+        btn_rows = []
         if direct_join_link:
-            kb.append([InlineKeyboardButton("🚀 Join Batch Now", url=direct_join_link)])
-        kb.append([InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")])
+            btn_rows.append(tp.buttons(tp.url_btn("🚀 Join Batch Now", direct_join_link, style=tp.Style.SUCCESS)))
+        btn_rows.append(tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)))
 
-        user_msg = (
-            f"🎉 <b>Congratulations!</b>\n\n"
-            f"Aapki request <b>{bname}</b> ke liye approve ho gayi hai.\n\n"
-            f"🏷️ <b>Access Type:</b> Lifetime Permanent Access\n\n"
-            f"👉 <b>Neeche diye gaye button par click karke turant channel / group join karein:</b>\n"
-            f"<i>(Yeh link sirf aapke liye 1-time valid hai)</i>"
+        user_perm_card = tp.card(
+            "🎉 Permanent Access Approved!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Batch": str(bname),
+                        "Access Tier": tp.badge("LIFETIME", "ok"),
+                    },
+                ),
+                tp.callout(
+                    "Aapki request approve ho gayi hai! Niche button par click karke turant join karein (1-time valid link).",
+                    kind="success",
+                ),
+            ],
+            buttons_rows=btn_rows,
         )
         try:
-            await client.send_message(target_uid, user_msg, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.HTML)
+            await send_rich_with_effect(client, target_uid, user_perm_card)
         except Exception as e_user:
             logger.error(f"User perm notification failed: {e_user}")
 
@@ -1435,26 +1469,43 @@ async def run_clean_unverified(bot_client: Client, message: Message, batch_id: i
 
             if scanned_count % 30 == 0:
                 try:
-                    await msg.edit_text(
-                        f"⏳ **Scanning In Progress...**\n\n"
-                        f"🔍 **Total Scanned:** `{scanned_count}`\n"
-                        f"🛡️ **Safe Users:** `{safe_count}`\n"
-                        f"👢 **Removed Leeches:** `{removed_count}`"
+                    prog_card = tp.card(
+                        "⏳ Anti-Leech Scanner Running",
+                        blocks=[
+                            tp.kv_table(
+                                {
+                                    "Scanned": str(scanned_count),
+                                    "Safe Users": str(safe_count),
+                                    "Removed": str(removed_count),
+                                },
+                                code_values=True,
+                            )
+                        ],
                     )
-                except:
+                    await tp.safe_edit(bot_client, msg.chat.id, msg.id, prog_card)
+                except Exception:
                     pass
 
         await save_data_async()
         await userbot.stop()
-        
-        await msg.edit_text(
-            f"🎯 **Cleanup Successful!**\n\n"
-            f"🔍 Total Scanned: `{scanned_count}`\n"
-            f"🛡️ Safe Users: `{safe_count}`\n"
-            f"👢 **Total Removed:** `{removed_count}`\n\n"
-            f"Un sabhi users ko nikal diya gaya hai jo mandatory channel me nahi the ya jinhone bot register nahi kiya tha.",
-            parse_mode=ParseMode.MARKDOWN
+
+        done_clean_card = tp.card(
+            "🎯 Anti-Leech Cleanup Successful!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Status": tp.badge("COMPLETED", "ok"),
+                        "Total Scanned": str(scanned_count),
+                        "Safe Users": str(safe_count),
+                        "Removed Leeches": str(removed_count),
+                    },
+                    code_values=True,
+                ),
+                tp.callout("Un sabhi users ko remove kar diya gaya hai jo Main Channel me nahi the ya bot registered nahi the.", kind="success"),
+            ],
+            buttons_rows=[tp.buttons(tp.btn("🔙 Back to Batches", "dash_batches", style=tp.Style.PRIMARY))],
         )
+        await tp.safe_edit(bot_client, msg.chat.id, msg.id, done_clean_card)
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -1479,15 +1530,28 @@ async def check_demos(client: Client):
             if 60 < expiry - now <= 10 * 60 and not warned:
                 bname = DB.get("ALL_CHATS", {}).get(int(bid)) or DB.get("ALL_CHATS", {}).get(str(bid)) or "Batch"
                 try:
-                    await client.send_message(
-                        int(uid),
-                        f"⏳ **Demo Access Ending in 10 Minutes!**\n"
-                        f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                        f"📦 **Batch:** `{bname}`\n\n"
-                        f"⚠️ Aapka is batch ka demo access agle **10 minutes** me expire ho jayega.\n\n"
-                        f"Lagataar study jari rakhne ke liye dosto ko refer karein ya VIP access lein taaki lectures na ruken!",
-                        parse_mode=ParseMode.MARKDOWN
+                    warn_card = tp.card(
+                        "⏳ Demo Access Ending Soon!",
+                        blocks=[
+                            tp.kv_table(
+                                {
+                                    "Batch": str(bname),
+                                    "Time Remaining": tp.countdown(timedelta(seconds=max(60, int(expiry - now)))),
+                                },
+                            ),
+                            tp.callout(
+                                "Lagataar study jari rakhne ke liye dosto ko refer karein ya full access unlock karein!",
+                                kind="warn",
+                            ),
+                        ],
+                        buttons_rows=[
+                            tp.buttons(
+                                tp.btn("🎁 Refer & Earn", "menu_refer", style=tp.Style.SUCCESS),
+                                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.PRIMARY),
+                            )
+                        ],
                     )
+                    await tp.send(client, int(uid), warn_card)
                 except Exception:
                     pass
                 if isinstance(d_data, dict):
@@ -1505,15 +1569,20 @@ async def check_demos(client: Client):
                     pass
                 bname = DB.get("ALL_CHATS", {}).get(int(bid)) or DB.get("ALL_CHATS", {}).get(str(bid)) or "Batch"
                 try:
-                    await client.send_message(
-                        int(uid),
-                        f"⌛ **Demo Access Expired**\n"
-                        f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                        f"📦 **Batch:** `{bname}`\n\n"
-                        f"Aapka demo access period complete ho chuka hai.\n"
-                        f"Aur access ke liye bot me `/start` karein aur coins claim karein!",
-                        parse_mode=ParseMode.MARKDOWN
+                    exp_card = tp.card(
+                        "⌛ Demo Access Expired",
+                        blocks=[
+                            tp.kv_table({"Batch": str(bname), "Status": tp.badge("EXPIRED", "danger")}),
+                            tp.callout("Aapka demo access complete ho chuka hai. Aur access ke liye batches explore karein!", kind="info"),
+                        ],
+                        buttons_rows=[
+                            tp.buttons(
+                                tp.btn("🌐 Browse Batches", "all_batches_0", style=tp.Style.PRIMARY),
+                                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                            )
+                        ],
                     )
+                    await tp.send(client, int(uid), exp_card)
                 except Exception:
                     pass
                 if bid in data["demos"]:

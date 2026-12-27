@@ -97,14 +97,16 @@ async def send_html_widget(
     height: int = 0,
     chat_data: Optional[str] = None,
     public_data: Optional[str] = None,
-    reply_markup: Optional[Dict[str, Any]] = None
-) -> Optional[Dict[str, Any]]:
+    reply_markup: Optional[Dict[str, Any]] = None,
+    client: Any = None,
+) -> Optional[Any]:
     """
     Sends an interactive HTML widget directly in a private chat via sendWidget (Bot API 10.4).
     Widgets have automatic protected_content (anti-piracy forward blocking).
-    Falls back gracefully to rich card format if client/datacenter doesn't support sendWidget.
+    Falls back cleanly to TelePyro+ Rich Card (tp.rich_send) when Pyrogram client is active,
+    or styled Bot API JSON sendMessage if called outside the bot loop.
     """
-    client = get_http_client()
+    client_http = get_http_client()
     widget_obj: Dict[str, Any] = {
         "html": widget_html,
         "width": width,
@@ -127,17 +129,34 @@ async def send_html_widget(
         payload["reply_markup"] = reply_markup
 
     try:
-        resp = await client.post("sendWidget", json=payload)
+        resp = await client_http.post("sendWidget", json=payload)
         res_data = resp.json()
         if res_data.get("ok"):
             logger.info(f"Widget successfully sent to chat {chat_id}")
             return res_data.get("result")
-        logger.debug(f"sendWidget returned: {res_data.get('description')}, applying fallback")
+        logger.debug(f"sendWidget returned: {res_data.get('description')}, applying TelePyro+ fallback")
     except Exception as e:
-        logger.debug(f"sendWidget HTTP exception: {e}, applying fallback")
+        logger.debug(f"sendWidget HTTP exception: {e}, applying TelePyro+ fallback")
 
-    # Fallback: Send ultra-attractive Rich Card HTML message with identical interactive buttons
     full_text = f"{caption}\n\n{widget_html}" if (caption and caption != widget_html) else widget_html
+
+    # TelePyro+ 1.2.0 Rich Card Fallback (renders styled tp.buttons() pill cards natively)
+    active_bot = client or getattr(config, "bot_app", None)
+    if active_bot is not None:
+        try:
+            import telepyro_plus as tp
+            return await tp.rich_send(
+                active_bot,
+                chat_id,
+                full_text,
+                bot_api_keyboard=reply_markup,
+                auto_style=True,
+                link_preview_options=None,
+            )
+        except Exception as re_err:
+            logger.debug(f"tp.rich_send fallback failed, using Bot API HTTP: {re_err}")
+
+    # HTTP Bot API Fallback with semantic button styles preserved
     fallback_payload: Dict[str, Any] = {
         "chat_id": chat_id,
         "text": full_text,
@@ -145,10 +164,10 @@ async def send_html_widget(
         "disable_web_page_preview": True
     }
     if reply_markup:
-        fallback_payload["reply_markup"] = reply_markup
+        fallback_payload["reply_markup"] = _attach_http_button_styles(reply_markup)
 
     try:
-        fb_resp = await client.post("sendMessage", json=fallback_payload)
+        fb_resp = await client_http.post("sendMessage", json=fallback_payload)
         return fb_resp.json().get("result")
     except Exception as e:
         logger.error(f"Fallback send message error: {e}")
@@ -450,49 +469,88 @@ def build_giveaway_claim_card(code: str, points: float, max_uses: int, used_coun
     }
     return {"text": html, "reply_markup": kb}
 
+_BRIDGE_PRIMARY_WORDS = (
+    "refresh", "🔄", "manage", "open", "menu", "leaderboard", "🏆", "search", "🔍", "fulfill", "next", "prev", "▶", "◀",
+)
+_BRIDGE_SUCCESS_WORDS = (
+    "mark live", "claim", "✅", "invite", "confirm", "🎁", "🟢", "join", "unlock", "free", "apply", "refer", "✨",
+)
+_BRIDGE_DANGER_WORDS = (
+    "delete", "🗑️", "❌", "cancel", "remove", "ban", "exit", "clean", "🧹", "revert",
+)
+
+
+def _attach_http_button_styles(markup_dict: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure raw Bot API inline_keyboard dicts include Bot API 10.4 semantic style strings."""
+    if not markup_dict or "inline_keyboard" not in markup_dict:
+        return markup_dict
+    styled_rows = []
+    for row in markup_dict["inline_keyboard"]:
+        new_row = []
+        for btn in row:
+            b_copy = dict(btn)
+            if not b_copy.get("style"):
+                hay = f"{b_copy.get('text', '')} {b_copy.get('callback_data', '')}".lower()
+                if any(w in hay for w in _BRIDGE_DANGER_WORDS):
+                    b_copy["style"] = "danger"
+                elif any(w in hay for w in _BRIDGE_SUCCESS_WORDS):
+                    b_copy["style"] = "success"
+                elif any(w in hay for w in _BRIDGE_PRIMARY_WORDS):
+                    b_copy["style"] = "primary"
+            new_row.append(b_copy)
+        styled_rows.append(new_row)
+    return {"inline_keyboard": styled_rows}
+
+
 def to_pyrogram_markup(markup_dict: Optional[Dict[str, Any]]):
-    """Converts standard Bot API inline_keyboard dict into styled Pyrogram InlineKeyboardMarkup via telepyro_plus."""
+    """Converts standard Bot API inline_keyboard dict into styled Pyrogram InlineKeyboardMarkup via telepyro_plus 1.2.0."""
     from pyrogram.types import InlineKeyboardMarkup
     import telepyro_plus as tp
     if not markup_dict or "inline_keyboard" not in markup_dict:
         return InlineKeyboardMarkup([])
-    style_map = {
-        "default": tp.Style.DEFAULT,
-        "primary": tp.Style.PRIMARY,
-        "success": tp.Style.SUCCESS,
-        "danger": tp.Style.DANGER,
-    }
-    rows = []
-    for r in markup_dict["inline_keyboard"]:
-        row_btns = []
-        for b in r:
-            label = b["text"]
-            explicit_style = style_map.get(str(b.get("style", "")).lower())
-            if explicit_style is None:
-                lbl_l = str(label).lower()
-                if any(x in lbl_l for x in ["delete", "🗑️", "❌", "cancel", "remove", "ban", "exit"]):
-                    explicit_style = tp.Style.DANGER
-                elif any(x in lbl_l for x in ["mark live", "claim", "✅", "invite", "confirm", "🎁", "🟢"]):
-                    explicit_style = tp.Style.SUCCESS
-                elif any(x in lbl_l for x in ["refresh", "🔄", "manage", "open", "menu"]):
-                    explicit_style = tp.Style.PRIMARY
-                else:
-                    explicit_style = tp.Style.DEFAULT
+    kb = tp.from_bot_api_dict(markup_dict, as_rich=False)
+    if not kb:
+        return InlineKeyboardMarkup([])
+    return tp.style_keyboard(
+        kb,
+        semantic=True,
+        primary_keywords=_BRIDGE_PRIMARY_WORDS,
+        success_keywords=_BRIDGE_SUCCESS_WORDS,
+        danger_keywords=_BRIDGE_DANGER_WORDS,
+    ) or InlineKeyboardMarkup([])
 
-            if "url" in b:
-                row_btns.append(tp.inline_btn(label, url=b["url"], style=explicit_style))
-            elif "web_app" in b:
-                row_btns.append(tp.inline_btn(label, web_app=b["web_app"].get("url"), style=explicit_style))
-            elif "copy_text" in b:
-                ct = b["copy_text"].get("text") if isinstance(b["copy_text"], dict) else b["copy_text"]
-                row_btns.append(tp.inline_btn(label, copy_text=str(ct), style=explicit_style))
-            elif "user_id" in b:
-                row_btns.append(tp.user_profile_btn(label, b["user_id"], style=explicit_style))
-            else:
-                row_btns.append(tp.inline_btn(label, callback_data=b.get("callback_data", "noop"), style=explicit_style))
-        if row_btns:
-            rows.append(row_btns)
-    return tp.inline_markup(*rows) if rows else InlineKeyboardMarkup([])
+
+def widget_to_rich_card(
+    widget_dict: Dict[str, Any],
+    *,
+    extra_rows: Optional[List[Any]] = None,
+    user_id_as_url: bool = False,
+):
+    """Upgrade a Bot API HTML+dict card (`{"text": ..., "reply_markup": ...}`) into a native TelePyro+ Rich Card."""
+    import telepyro_plus as tp
+    rich_msg = tp.from_html(
+        widget_dict.get("text", ""),
+        bot_api_keyboard=widget_dict.get("reply_markup"),
+        auto_style_buttons=True,
+        user_id_as_url=user_id_as_url,
+    )
+    if extra_rows:
+        rich_msg = tp.auto_style(
+            tp.message(*(rich_msg.blocks or []), *extra_rows, reply_markup=tp.get_attached_markup(rich_msg)),
+            semantic=True,
+            primary_keywords=_BRIDGE_PRIMARY_WORDS,
+            success_keywords=_BRIDGE_SUCCESS_WORDS,
+            danger_keywords=_BRIDGE_DANGER_WORDS,
+        )
+    else:
+        rich_msg = tp.auto_style(
+            rich_msg,
+            semantic=True,
+            primary_keywords=_BRIDGE_PRIMARY_WORDS,
+            success_keywords=_BRIDGE_SUCCESS_WORDS,
+            danger_keywords=_BRIDGE_DANGER_WORDS,
+        )
+    return rich_msg
 
 def build_interactive_broadcast_card(title: str, text: str, tag: str = "⚡ ANNOUNCEMENT", cta_text: Optional[str] = None, cta_url: Optional[str] = None) -> Dict[str, Any]:
     """Builds an ultra-modern branded broadcast card with gradient header style and direct actions."""

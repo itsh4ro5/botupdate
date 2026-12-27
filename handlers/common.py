@@ -156,6 +156,23 @@ async def send_card_reply(client: Client, message: Message, rich_msg, reply_to_m
             raise
 
 
+async def send_rich_with_effect(client: Client, chat_id: int | str, rich_msg, emoji: str = "🎉", **kwargs):
+    """Send a TelePyro+ Rich Card in DM with an optional celebratory Telegram message effect."""
+    effect_id = kwargs.pop("effect_id", None)
+    if effect_id is None and emoji:
+        try:
+            eff = await tp.pick_effect(client, emoji)
+            effect_id = getattr(eff, "id", None) if eff else None
+        except Exception:
+            effect_id = None
+    try:
+        return await tp.send(client, chat_id, rich_msg, effect_id=effect_id, **kwargs)
+    except Exception:
+        if effect_id is not None:
+            return await tp.send(client, chat_id, rich_msg, **kwargs)
+        raise
+
+
 def is_vip_user(uid) -> bool:
     """VIP = 25+ lifetime successful refers (tier flag set in process_successful_referral)."""
     key = uid if uid in DB["USER_DATA"] else str(uid)
