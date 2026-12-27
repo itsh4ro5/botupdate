@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -108,51 +108,52 @@ USER_FLOW_STATE = {}
 GLOBAL_LINK_COOLDOWN = 15 * 60   # Rule A: 15 minutes between ANY link generation
 ACTIVE_LINK_TTL = 60             # Rule B: matches the 60s invite-link expiry
 
-def _patch_rich_text_classes():
-    for name in dir(pyrogram.types):
-        if name.startswith("RichText") or name.startswith("InputRich"):
-            cls = getattr(pyrogram.types, name)
-            if hasattr(cls, "write") and callable(getattr(cls, "write")):
-                orig_fn = cls.write
-                def _wrap(fn):
-                    async def _safe_write(self, *args, **kwargs):
-                        try:
-                            return await fn(self, *args, **kwargs)
-                        except TypeError as te:
-                            if "unexpected keyword argument" in str(te):
-                                cleaned = {k: v for k, v in kwargs.items() if k in ["client", "chat_id"]}
-                                return await fn(self, *args, **cleaned)
-                            raise
-                    return _safe_write
-                cls.write = _wrap(orig_fn)
-
-    try:
-        from pyrogram.types.input_content.input_rich_message import InputRichMessage
-        if hasattr(InputRichMessage, "write") and callable(getattr(InputRichMessage, "write")):
-            orig_irm_write = InputRichMessage.write
-            async def _safe_irm_write(self, *args, **kwargs):
-                try:
-                    return await orig_irm_write(self, *args, **kwargs)
-                except TypeError as te:
-                    if "unexpected keyword argument" in str(te):
-                        cleaned = {k: v for k, v in kwargs.items() if k in ["client", "chat_id"]}
-                        return await orig_irm_write(self, *args, **cleaned)
-                    raise
-            InputRichMessage.write = _safe_irm_write
-    except Exception:
-        pass
-
-
-_patch_rich_text_classes()
-
 def ce(name: str, fallback: str = ""):
     eid = CUSTOM_EMOJIS.get(name)
     if eid:
         try:
-            return rp.custom_emoji(eid, fallback or "✨")
+            return tp.custom_emoji(eid, fallback or "✨")
         except Exception:
             return fallback
     return fallback
+
+
+async def send_card_reply(client: Client, message: Message, rich_msg, reply_to_message: bool = True, **kwargs):
+    """Reply cleanly with a TelePyro+ Rich Card in DMs, groups, and forum topics."""
+    if not message or not message.chat:
+        return None
+    if getattr(message, "message_thread_id", None) and "message_thread_id" not in kwargs:
+        kwargs["message_thread_id"] = int(message.message_thread_id)
+    if reply_to_message and getattr(message, "id", None) and "reply_parameters" not in kwargs:
+        try:
+            kwargs["reply_parameters"] = pyrogram.types.ReplyParameters(message_id=message.id)
+        except Exception:
+            pass
+    try:
+        return await tp.send(client, message.chat.id, rich_msg, **kwargs)
+    except Exception:
+        compiled = tp.flatten_to_entities(rich_msg)
+        safe_kw = {
+            k: v
+            for k, v in kwargs.items()
+            if k in ("message_thread_id", "reply_parameters", "disable_notification", "protect_content")
+        }
+        try:
+            return await client.send_message(
+                chat_id=message.chat.id,
+                text=compiled.text,
+                entities=compiled.entities or None,
+                reply_markup=compiled.reply_markup,
+                **safe_kw,
+            )
+        except Exception:
+            if hasattr(message, "reply_text"):
+                return await message.reply_text(
+                    compiled.text,
+                    entities=compiled.entities or None,
+                    reply_markup=compiled.reply_markup,
+                )
+            raise
 
 
 def is_vip_user(uid) -> bool:
@@ -322,27 +323,36 @@ async def send_maintenance_notice(client: Client, message: Message, is_group: bo
         or getattr(config, "BATCH_UPDATE_CHANNEL_LINK", None)
         or getattr(config, "MANDATORY_CHANNEL_LINK", None)
     )
-    kb_rows = [
-        [InlineKeyboardButton("🔄 Check Live Status", callback_data="maint_status_check", style=ButtonStyle.PRIMARY)]
+    btn_list = [
+        tp.btn("🔄 Check Live Status", "maint_status_check", style=tp.Style.PRIMARY)
     ]
     if update_link:
-        kb_rows.append([InlineKeyboardButton("📢 Updates Channel", url=update_link)])
+        btn_list.append(tp.url_btn("📢 Updates Channel", update_link, style=tp.Style.SUCCESS))
 
-    notice_html = (
-        "🚨 <b><u>BOT IS UNDER MAINTENANCE</u></b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "🛠️ <b>Status:</b> <code>Scheduled Update Active</code>\n"
-        "🚧 <b>Access:</b> <i>Temporarily Paused for Users</i>\n\n"
-        "Hum abhi bot me naye updates aur improvements par kaam kar rahe hain. "
-        "Testing complete hote hi bot sabhi users ke liye wapas live ho jayega!\n\n"
-        "⏳ <i>Kripya kuch der baad dobara try karein ya niche button par click karke live status check karein:</i>"
+    maint_card = tp.card(
+        "🚨 BOT IS UNDER MAINTENANCE",
+        subtitle="Scheduled Upgrade & Testing Active",
+        blocks=[
+            tp.callout(
+                "Hum abhi bot me naye updates aur improvements par kaam kar rahe hain. "
+                "Testing complete hote hi bot sabhi users ke liye wapas live ho jayega!",
+                title="Temporarily Paused for Users",
+                kind="warn",
+            ),
+            tp.kv_table(
+                {
+                    "Status": tp.badge("MAINTENANCE", "warn"),
+                    "Access": "Owner, Admins & Test Users Only",
+                    "Next Action": "Tap Check Live Status below",
+                },
+                code_values=True,
+            ),
+        ],
+        buttons_rows=tp.button_grid(btn_list, cols=1),
+        footer_text="⏳ Kripya kuch der baad dobara try karein",
     )
     try:
-        sent = await message.reply_text(
-            notice_html,
-            reply_markup=InlineKeyboardMarkup(kb_rows),
-            parse_mode=ParseMode.HTML,
-        )
+        sent = await send_card_reply(client, message, maint_card)
         if sent and getattr(sent, "id", None):
             config.MAINTENANCE_LAST_MSG[debounce_key] = sent.id
             if is_group:

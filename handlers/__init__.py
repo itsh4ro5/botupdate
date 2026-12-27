@@ -3,7 +3,7 @@ Handlers package - Modularized Telegram Bot Handlers
 100% backward compatible with `import handlers as H`
 """
 
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 from .common import *
 from .broadcast import *
 from .userbot import *

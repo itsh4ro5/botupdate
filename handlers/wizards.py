@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -58,7 +58,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 from .broadcast import *
 from .batches import *
 from .menus import *
@@ -121,22 +121,23 @@ async def _check_and_setup_supergroup_announcements(client: Client, cid: int, cn
         await save_data_async()
 
         try:
-            banner_rich = rp.message(
-                rp.heading("📢 Official Announcements Channel"),
-                rp.divider(),
-                rp.para("👋 ", rp.bold("Welcome to the Official Announcements topic!")),
-                rp.para(
+            banner_rich = tp.message(
+                tp.heading("📢 Official Announcements Channel"),
+                tp.divider(),
+                tp.para("👋 ", tp.bold("Welcome to the Official Announcements topic!")),
+                tp.para(
                     "📌 Sabhi official batch updates, new releases, timetable alerts, "
                     "aur important notices isi topic me aayenge."
                 ),
-                rp.divider(),
-                rp.para(rp.italic("🔔 Is topic ke notifications ON rakhein taaki koi important update miss na ho!"))
+                tp.divider(),
+                tp.para(tp.italic("🔔 Is topic ke notifications ON rakhein taaki koi important update miss na ho!"))
             )
             banner = None
             try:
-                banner = await client.send_rich_message(
-                    chat_id=cid,
-                    rich_message=banner_rich,
+                banner = await tp.send(
+                    client,
+                    cid,
+                    banner_rich,
                     message_thread_id=int(topic_id)
                 )
             except Exception:
@@ -179,34 +180,34 @@ async def wizard_callback(client: Client, q: CallbackQuery):
         ADMIN_WIZARD.pop(uid, None)
         await q.answer("Add Batch Cancelled!")
         msg = build_batches_panel_msg(back_cb=back_cb)
-        return await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        return await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
     if q.data == "wiz_back_cat":
         ADMIN_WIZARD[uid]["step"] = "ask_cat"
         msg = build_addbatch_category_msg(uid)
-        return await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        return await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
     if q.data == "wiz_back_type":
         cat_idx = ADMIN_WIZARD.get(uid, {}).get("cat_idx", 0)
         selected_cat = ADMIN_WIZARD.get(uid, {}).get("category", DB.get("CATEGORIES", DEFAULT_CATEGORIES)[cat_idx])
         ADMIN_WIZARD[uid]["step"] = "ask_type"
-        msg = rp.message(
-            rp.heading("🏷️ Select Batch Type"),
-            rp.para("Selected Category: ", rp.bold(f"📁 {selected_cat}")),
-            rp.divider(),
-            rp.para("Batch ka access level chunein:"),
-            rp.buttons(
-                rp.btn("🆓 Free Batch", "wiz_free", style=rp.Style.SUCCESS),
-                rp.btn("💵 Paid Batch", "wiz_paid", style=rp.Style.DEFAULT),
-                rp.btn("✨ Special Batch", "wiz_special", style=rp.Style.SUCCESS),
+        msg = tp.message(
+            tp.heading("🏷️ Select Batch Type"),
+            tp.para("Selected Category: ", tp.bold(f"📁 {selected_cat}")),
+            tp.divider(),
+            tp.para("Batch ka access level chunein:"),
+            tp.buttons(
+                tp.btn("🆓 Free Batch", "wiz_free", style=tp.Style.SUCCESS),
+                tp.btn("💵 Paid Batch", "wiz_paid", style=tp.Style.DEFAULT),
+                tp.btn("✨ Special Batch", "wiz_special", style=tp.Style.SUCCESS),
             ),
-            rp.divider(),
-            rp.buttons(
-                rp.btn("🔙 Back to Categories", "wiz_back_cat", style=rp.Style.DEFAULT),
-                rp.btn("❌ Cancel", "wiz_cancel", style=rp.Style.DANGER)
+            tp.divider(),
+            tp.buttons(
+                tp.btn("🔙 Back to Categories", "wiz_back_cat", style=tp.Style.DEFAULT),
+                tp.btn("❌ Cancel", "wiz_cancel", style=tp.Style.DANGER)
             )
         )
-        return await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        return await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
     if q.data.startswith("wcat_"):
         cat_idx = int(q.data.split("_")[1])
@@ -214,23 +215,23 @@ async def wizard_callback(client: Client, q: CallbackQuery):
         ADMIN_WIZARD[uid]["category"] = selected_cat
         ADMIN_WIZARD[uid]["cat_idx"] = cat_idx
         ADMIN_WIZARD[uid]["step"] = "ask_type"
-        msg = rp.message(
-            rp.heading("🏷️ Select Batch Type"),
-            rp.para("Selected Category: ", rp.bold(f"📁 {selected_cat}")),
-            rp.divider(),
-            rp.para("Batch ka access level chunein:"),
-            rp.buttons(
-                rp.btn("🆓 Free Batch", "wiz_free", style=rp.Style.SUCCESS),
-                rp.btn("💵 Paid Batch", "wiz_paid", style=rp.Style.DEFAULT),
-                rp.btn("✨ Special Batch", "wiz_special", style=rp.Style.SUCCESS),
+        msg = tp.message(
+            tp.heading("🏷️ Select Batch Type"),
+            tp.para("Selected Category: ", tp.bold(f"📁 {selected_cat}")),
+            tp.divider(),
+            tp.para("Batch ka access level chunein:"),
+            tp.buttons(
+                tp.btn("🆓 Free Batch", "wiz_free", style=tp.Style.SUCCESS),
+                tp.btn("💵 Paid Batch", "wiz_paid", style=tp.Style.DEFAULT),
+                tp.btn("✨ Special Batch", "wiz_special", style=tp.Style.SUCCESS),
             ),
-            rp.divider(),
-            rp.buttons(
-                rp.btn("🔙 Back to Categories", "wiz_back_cat", style=rp.Style.DEFAULT),
-                rp.btn("❌ Cancel", "wiz_cancel", style=rp.Style.DANGER)
+            tp.divider(),
+            tp.buttons(
+                tp.btn("🔙 Back to Categories", "wiz_back_cat", style=tp.Style.DEFAULT),
+                tp.btn("❌ Cancel", "wiz_cancel", style=tp.Style.DANGER)
             )
         )
-        return await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        return await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
     if q.data in ["wiz_free", "wiz_paid", "wiz_special"]:
         if "category" not in ADMIN_WIZARD[uid]:
@@ -242,24 +243,24 @@ async def wizard_callback(client: Client, q: CallbackQuery):
         ADMIN_WIZARD[uid]["chat_id"] = q.message.chat.id
 
         badge = "🆓 FREE" if btype == "free" else ("💵 PAID" if btype == "paid" else "✨ SPECIAL")
-        msg = rp.message(
-            rp.heading("🆔 Enter Channel / Group ID"),
-            rp.para("Category: ", rp.bold(f"📁 {ADMIN_WIZARD[uid]['category']}")),
-            rp.para("Batch Type: ", rp.bold(badge)),
-            rp.divider(),
-            rp.para("👉 Kripya us Channel ya Group ka ", rp.bold("Numeric ID"), " chat me bhejein:"),
-            rp.expandable_quote([
-                rp.bold("📌 Example:\n"),
-                rp.code("-1002345678901"), "\n\n",
-                rp.italic("Bot us channel/group me Admin hona chahiye taaki members manage ho sakein.")
+        msg = tp.message(
+            tp.heading("🆔 Enter Channel / Group ID"),
+            tp.para("Category: ", tp.bold(f"📁 {ADMIN_WIZARD[uid]['category']}")),
+            tp.para("Batch Type: ", tp.bold(badge)),
+            tp.divider(),
+            tp.para("👉 Kripya us Channel ya Group ka ", tp.bold("Numeric ID"), " chat me bhejein:"),
+            tp.expandable_quote([
+                tp.bold("📌 Example:\n"),
+                tp.code("-1002345678901"), "\n\n",
+                tp.italic("Bot us channel/group me Admin hona chahiye taaki members manage ho sakein.")
             ]),
-            rp.divider(),
-            rp.buttons(
-                rp.btn("🔙 Back to Types", "wiz_back_type", style=rp.Style.DEFAULT),
-                rp.btn("❌ Cancel", "wiz_cancel", style=rp.Style.DANGER)
+            tp.divider(),
+            tp.buttons(
+                tp.btn("🔙 Back to Types", "wiz_back_type", style=tp.Style.DEFAULT),
+                tp.btn("❌ Cancel", "wiz_cancel", style=tp.Style.DANGER)
             )
         )
-        return await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        return await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
     if q.data.startswith("wiz_dup_update_"):
         cid = int(q.data.replace("wiz_dup_update_", ""))
@@ -341,7 +342,7 @@ async def wizard_callback(client: Client, q: CallbackQuery):
         ADMIN_WIZARD.pop(uid, None)
         await q.answer("Cancelled! No duplicate created.")
         msg = build_batches_panel_msg(back_cb=back_cb)
-        return await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        return await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
 
 async def wizard_message(client: Client, message: Message):

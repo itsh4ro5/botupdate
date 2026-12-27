@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -58,7 +58,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 
 async def process_successful_referral(client: Client, referee_id: int, referrer_id: int):
     # Strict key check (integer and string types handles both safely)
@@ -263,15 +263,67 @@ async def cmd_genvoucher_from_wizard(client: Client, message: Message):
     await message.reply_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
 
 
+def build_student_wallet_card(uid: int, user_obj_or_name=None, u_data: dict = None):
+    """Shared TelePyro+ Student Wallet & Pass card for /myinfo, my_info, and wallet_refresh_."""
+    if u_data is None:
+        user_key = uid if uid in DB["USER_DATA"] else str(uid)
+        u_data = DB["USER_DATA"].get(user_key, {})
+
+    coins = round(float(u_data.get("referral_count", 0)), 2)
+    invites = int(u_data.get("total_invited", 0))
+    streak = int(u_data.get("streak", 0))
+    is_vip = u_data.get("tier") == "vip"
+    fallback_name = (
+        getattr(user_obj_or_name, "first_name", None)
+        if user_obj_or_name and not isinstance(user_obj_or_name, str)
+        else (user_obj_or_name or f"Student {uid}")
+    )
+    name = u_data.get("name") or fallback_name
+    vip_pct = min(100, int((invites / 25) * 100))
+
+    return tp.card(
+        "💳 Live Student Wallet & Pass",
+        subtitle=f"{name} • ID {uid}",
+        blocks=[
+            tp.kv_table(
+                {
+                    "Tier Status": tp.badge("VIP ELITE", "pro") if is_vip else tp.badge("REGULAR", "info"),
+                    "Study Coins": f"{coins} Coins",
+                    "Daily Streak": f"{streak} Days Active",
+                    "Total Invited": f"{invites} Friends",
+                },
+                code_values=True,
+            ),
+            tp.meter("VIP Goal", vip_pct),
+            tp.callout(
+                "Coins se aap koi bhi Special/Premium Course Batch unlock kar sakte hain!",
+                kind="tip",
+            ),
+        ],
+        buttons_rows=[
+            *tp.button_grid(
+                [
+                    tp.btn("🔥 Claim Daily Streak", "wallet_claim_streak", style=tp.Style.SUCCESS),
+                    tp.btn("🎟️ Redeem Code", "redeem_voucher_btn", style=tp.Style.PRIMARY),
+                    tp.btn("👥 Invite & Earn", "menu_refer", style=tp.Style.SUCCESS),
+                    tp.btn("📚 Browse Batches", "all_batches_0", style=tp.Style.PRIMARY),
+                    tp.btn("🔄 Live Refresh", f"wallet_refresh_{uid}", style=tp.Style.PRIMARY),
+                    tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                ],
+                cols=2,
+            ),
+        ],
+    )
+
+
 async def cmd_myinfo(client: Client, message: Message):
     if not message.from_user:
         return
     uid = message.from_user.id
     user_key = uid if uid in DB["USER_DATA"] else str(uid)
     u_data = DB["USER_DATA"].get(user_key, {})
-    widget = build_student_wallet_widget(uid, u_data)
-    pm = to_pyrogram_markup(widget.get("reply_markup"))
-    await message.reply_text(widget["text"], reply_markup=pm, parse_mode=ParseMode.HTML)
+    wallet_card = build_student_wallet_card(uid, message.from_user, u_data)
+    await send_card_reply(client, message, wallet_card)
 
 
 async def cmd_user_details(client: Client, message: Message):
@@ -345,18 +397,18 @@ def build_giveaway_hub_msg(user_id: int, bot_username: str = "H4R_Contact_bot"):
     req_coins = cfg.get("required_coins", 3)
     
     if not is_active:
-        return rp.message(
-            rp.heading("🎁 Mega Free Batch Giveaway"),
-            rp.divider(),
-            rp.expandable_quote([
-                rp.bold("⚠️ Giveaway Paused:\n\n"),
+        return tp.message(
+            tp.heading("🎁 Mega Free Batch Giveaway"),
+            tp.divider(),
+            tp.expandable_quote([
+                tp.bold("⚠️ Giveaway Paused:\n\n"),
                 "Abhi koi active giveaway nahi chal raha hai.\n",
                 "Next mega giveaway jald hi announce hoga. Tab tak ke liye daily streak aur referral coins collect karte rahein! 🚀"
             ]),
-            rp.divider(),
-            rp.buttons(
-                rp.btn("🏆 Previous Leaderboard", "giveaway_leaderboard", style=rp.Style.PRIMARY),
-                rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
+            tp.divider(),
+            tp.buttons(
+                tp.btn("🏆 Previous Leaderboard", "giveaway_leaderboard", style=tp.Style.PRIMARY),
+                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
             )
         )
 
@@ -379,33 +431,33 @@ def build_giveaway_hub_msg(user_id: int, bot_username: str = "H4R_Contact_bot"):
         vote_link = f"https://t.me/{bot_username}?start=vote_{user_id}"
         share_url = f"https://t.me/share/url?url={urllib.parse.quote(vote_link)}&text={urllib.parse.quote(f'🔥 Bhaiyon, mujhe Free Batch Giveaway me vote karein! Mera target batch: {target_batch}. Ek vote se mera batch unlock hoga! 🗳️')}"
 
-        return rp.message(
-            rp.heading(title),
-            rp.divider(),
-            rp.marked(f" 🎟️ Candidate Status: REGISTERED | 🏆 Current Rank: #{rank} "),
-            rp.table(
+        return tp.message(
+            tp.heading(title),
+            tp.divider(),
+            tp.marked(f" 🎟️ Candidate Status: REGISTERED | 🏆 Current Rank: #{rank} "),
+            tp.table(
                 rows=[
-                    [rp.table_cell("Target Batch", is_header=True), rp.table_cell("Total Votes", is_header=True), rp.table_cell("Leaderboard Rank", is_header=True)],
-                    [rp.table_cell(f"🎯 {target_batch[:16]}"), rp.table_cell(f"🗳️ {votes} Votes"), rp.table_cell(f"🏅 #{rank}")]
+                    [tp.table_cell("Target Batch", is_header=True), tp.table_cell("Total Votes", is_header=True), tp.table_cell("Leaderboard Rank", is_header=True)],
+                    [tp.table_cell(f"🎯 {target_batch[:16]}"), tp.table_cell(f"🗳️ {votes} Votes"), tp.table_cell(f"🏅 #{rank}")]
                 ],
                 bordered=True, striped=True
             ),
-            rp.divider(),
-            rp.expandable_quote([
-                rp.bold("📢 Apne Votes Badhayein (Viral Strategy):\n\n"),
-                "1. Neeche diye gaye ", rp.bold("Share & Rally Votes"), " button ko apne college WhatsApp & Telegram groups me bhejein.\n",
-                "2. Har student jo aapke link par click karke bot start karega, aapko ", rp.bold("+1 Vote"), " milega!\n",
-                "3. Contest end hone par sabse zyada votes wale candidate ko unka manpasand batch bilkul ", rp.bold("100% FREE"), " unlock ho jayega! 🎁"
+            tp.divider(),
+            tp.expandable_quote([
+                tp.bold("📢 Apne Votes Badhayein (Viral Strategy):\n\n"),
+                "1. Neeche diye gaye ", tp.bold("Share & Rally Votes"), " button ko apne college WhatsApp & Telegram groups me bhejein.\n",
+                "2. Har student jo aapke link par click karke bot start karega, aapko ", tp.bold("+1 Vote"), " milega!\n",
+                "3. Contest end hone par sabse zyada votes wale candidate ko unka manpasand batch bilkul ", tp.bold("100% FREE"), " unlock ho jayega! 🎁"
             ]),
-            rp.para("🔗 ", rp.bold("Your Personal Voting Link:\n"), rp.code(vote_link)),
-            rp.divider(),
-            rp.buttons(
-                rp.url_btn("📤 Share & Rally Votes", share_url, style=rp.Style.LINK),
-                rp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=rp.Style.SUCCESS)
+            tp.para("🔗 ", tp.bold("Your Personal Voting Link:\n"), tp.code(vote_link)),
+            tp.divider(),
+            tp.buttons(
+                tp.url_btn("📤 Share & Rally Votes", share_url, style=tp.Style.PRIMARY),
+                tp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=tp.Style.SUCCESS)
             ),
-            rp.buttons(
-                rp.btn("🔄 Refresh Status", "menu_giveaway", style=rp.Style.PRIMARY),
-                rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
+            tp.buttons(
+                tp.btn("🔄 Refresh Status", "menu_giveaway", style=tp.Style.PRIMARY),
+                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
             )
         )
     else:
@@ -417,73 +469,85 @@ def build_giveaway_hub_msg(user_id: int, bot_username: str = "H4R_Contact_bot"):
             ref_link = f"https://t.me/{bot_username}?start=ref_{user_id}"
             share_ref = f"https://t.me/share/url?url={urllib.parse.quote(ref_link)}&text={urllib.parse.quote('Join H4R Contact Bot for Free SSC JE & Engineering Batches, Notes & Quizzes! 📚')}"
             
-            return rp.message(
-                rp.heading(title),
-                rp.divider(),
-                rp.para(
-                    "🎁 ", rp.bold("Win ANY Course/Batch of your choice 100% FREE!\n"),
-                    "Jis student ke pass sabse zyada votes honge, usko unka manpasand batch giveaway me diya jayega."
-                ),
-                rp.marked(f" 👥 Total Contestants: {contestant_count} | 🗳️ Total Votes Cast: {vote_count_total} "),
-                rp.divider(),
-                rp.expandable_quote([
-                    rp.bold("🎟️ Entry Requirements:\n\n"),
-                    f"• Giveaway me participate karne ke liye ", rp.bold(f"{req_coins} Coins"), " ki zaroorat hai.\n",
-                    f"• Aapke wallet me abhi: ", rp.bold(f"{user_coins} Coins"), f" hain (Aur ", rp.bold(f"{needed} Coins"), " chahiye).\n\n",
-                    "💡 ", rp.bold("Coins Kaise Kamayein?\n"),
-                    "• Har 1 friend ko invite karne par ", rp.bold("+1 Coin"), " milta hai!\n",
-                    f"• Bas {needed} friends ko apna link share karein aur turant Giveaway me enter karein!"
-                ]),
-                rp.para("🔗 ", rp.bold("Your Referral Invite Link:\n"), rp.code(ref_link)),
-                rp.divider(),
-                rp.buttons(
-                    rp.url_btn("🚀 Invite Friends (+1 Coin)", share_ref, style=rp.Style.LINK),
-                    rp.btn("🏆 View Leaderboard", "giveaway_leaderboard", style=rp.Style.PRIMARY)
-                ),
-                rp.buttons(rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER))
+            return tp.card(
+                title,
+                subtitle="Win ANY Course/Batch 100% FREE!",
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Contest Status": tp.badge("LIVE", "live"),
+                            "Total Contestants": str(contestant_count),
+                            "Total Votes Cast": str(vote_count_total),
+                            "Your Wallet": f"{user_coins} / {req_coins} Coins",
+                        },
+                        code_values=True,
+                    ),
+                    tp.meter("Entry Coins", min(100, int((user_coins / max(1, req_coins)) * 100))),
+                    tp.timeline([
+                        ("active", f"Earn {req_coins} Coins", f"Invite {needed} more friends (+1 Coin each)"),
+                        ("pending", "Register Target Batch", "Lock in your favorite course"),
+                        ("pending", "Share Voting Link", "Rally votes from study groups"),
+                        ("pending", "Win Batch Free", "Top rank wins 100% FREE access!"),
+                    ]),
+                    tp.callout(f"Personal Invite Link:\n{ref_link}", title="Share & Earn Coins", kind="tip"),
+                ],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.url_btn("🚀 Invite Friends (+1 Coin)", share_ref, style=tp.Style.SUCCESS),
+                        tp.btn("🏆 View Leaderboard", "giveaway_leaderboard", style=tp.Style.PRIMARY),
+                    ),
+                    tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+                ],
             )
         else:
-            return rp.message(
-                rp.heading(title),
-                rp.divider(),
-                rp.marked(f" 💎 Your Balance: {user_coins} Coins | 🎟️ Entry Fee: {req_coins} Coins "),
-                rp.divider(),
-                rp.expandable_quote([
-                    rp.bold("🎉 You are Eligible to Participate!\n\n"),
-                    f"Aapke paas ", rp.bold(f"{user_coins} Coins"), f" hain! Aap ", rp.bold(f"{req_coins} Coins"), " use karke Giveaway Contest me register kar sakte hain.\n\n",
-                    "• Register karne ke baad aapko apna personal ", rp.bold("Voting Link"), " milega.\n",
-                    "• Friends aur groups se votes collect karein. Top candidate ko unka batch free milega!"
-                ]),
-                rp.divider(),
-                rp.buttons(
-                    rp.btn(f"🎟️ Enter Contest ({req_coins} Coins)", "giveaway_enter_prompt", style=rp.Style.SUCCESS),
-                    rp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=rp.Style.PRIMARY)
-                ),
-                rp.buttons(rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER))
+            return tp.card(
+                title,
+                subtitle="Eligible to Participate!",
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Contest Status": tp.badge("ELIGIBLE", "ok"),
+                            "Your Balance": f"{user_coins} Coins",
+                            "Entry Fee": f"{req_coins} Coins",
+                            "Total Contestants": str(contestant_count),
+                        },
+                        code_values=True,
+                    ),
+                    tp.timeline([
+                        ("done", "Coins Ready", f"{user_coins} Coins available"),
+                        ("active", "Register Batch", f"Enter contest ({req_coins} Coins)"),
+                        ("pending", "Share Voting Link", "Collect votes from friends"),
+                        ("pending", "Win Free Batch", "Top candidate wins!"),
+                    ]),
+                ],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn(f"🎟️ Enter Contest ({req_coins} Coins)", "giveaway_enter_prompt", style=tp.Style.SUCCESS),
+                        tp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=tp.Style.PRIMARY),
+                    ),
+                    tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+                ],
             )
 
 
 def build_giveaway_leaderboard_msg(page: int = 0, current_uid: int = None):
     """
-    Builds the real-time Giveaway Hall of Fame & Leaderboard.
+    Builds the real-time Giveaway Hall of Fame & Leaderboard using TelePyro+ table().
     """
     participants = DB.get("GIVEAWAY_PARTICIPANTS", {})
     sorted_p = sorted(participants.items(), key=lambda x: x[1].get("votes", 0), reverse=True)
     total = len(sorted_p)
 
     if total == 0:
-        return rp.message(
-            rp.heading("🏆 Giveaway Leaderboard"),
-            rp.divider(),
-            rp.expandable_quote([
-                rp.bold("ℹ️ No Contestants Yet:\n\n"),
-                "Abhi tak kisi candidate ne register nahi kiya hai. Pehle register karein aur top rank payein! 🚀"
-            ]),
-            rp.divider(),
-            rp.buttons(
-                rp.btn("🎁 Enter Giveaway", "menu_giveaway", style=rp.Style.SUCCESS),
-                rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
-            )
+        return tp.card(
+            "🏆 Giveaway Leaderboard",
+            blocks=[tp.callout("Abhi tak kisi candidate ne register nahi kiya hai. Pehle register karein aur top rank payein!", kind="info")],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("🎁 Enter Giveaway", "menu_giveaway", style=tp.Style.SUCCESS),
+                    tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                )
+            ],
         )
 
     PER_PAGE = 8
@@ -494,24 +558,31 @@ def build_giveaway_leaderboard_msg(page: int = 0, current_uid: int = None):
     page_items = sorted_p[start_idx:end_idx]
 
     medals = ["🥇", "🥈", "🥉"]
-    body_lines = [
-        rp.heading("🏆 Giveaway Live Leaderboard"),
-        rp.divider(),
-        rp.marked(f" 👥 Total Contestants: {total} | 📄 Page: {page + 1}/{total_pages} "),
-        rp.divider(),
-    ]
+    table_rows = [[
+        tp.table_cell("Rank", is_header=True),
+        tp.table_cell("Candidate", is_header=True),
+        tp.table_cell("Batch", is_header=True),
+        tp.table_cell("Votes", is_header=True, align="right"),
+    ]]
 
     for rank, (cand_id, cand_data) in enumerate(page_items, start=start_idx + 1):
         badge = medals[rank - 1] if rank <= 3 else f"#{rank}"
-        cname = cand_data.get("name", "Student")
-        cbatch = cand_data.get("batch", "Any Batch")[:20]
+        cname = str(cand_data.get("name", "Student"))[:16]
+        cbatch = str(cand_data.get("batch", "Any Batch"))[:18]
         votes = cand_data.get("votes", 0)
         is_me = current_uid and str(cand_id) == str(current_uid)
-        me_mark = " (You) 📍" if is_me else ""
-        
-        body_lines.append(
-            rp.para(f"{badge} ", rp.bold(f"{cname}{me_mark}"), f" — ", rp.code(f"{votes} Votes"), f"\n   🎯 ", rp.italic(cbatch))
-        )
+        me_mark = " 📍" if is_me else ""
+        table_rows.append([
+            tp.table_cell(badge),
+            tp.table_cell(f"{cname}{me_mark}"),
+            tp.table_cell(cbatch),
+            tp.table_cell(str(votes), align="right"),
+        ])
+
+    blocks = [
+        tp.kv_table({"Total Contestants": str(total), "Page": f"{page + 1}/{total_pages}"}, code_values=True),
+        tp.table(table_rows, bordered=True, striped=True, compact=True),
+    ]
 
     if current_uid and str(current_uid) in participants:
         user_rank = 1
@@ -520,28 +591,23 @@ def build_giveaway_leaderboard_msg(page: int = 0, current_uid: int = None):
                 user_rank = idx
                 break
         my_votes = participants[str(current_uid)].get("votes", 0)
-        body_lines.append(rp.divider())
-        body_lines.append(
-            rp.para("📍 ", rp.bold(f"Your Standing: Rank #{user_rank}"), f" ({my_votes} Votes)")
-        )
+        blocks.append(tp.callout(f"Your Standing: Rank #{user_rank} ({my_votes} Votes)", kind="success"))
 
+    btn_rows = []
     nav_btns = []
     if page > 0:
-        nav_btns.append(rp.btn("⬅️ Prev", f"gw_lb_page_{page - 1}", style=rp.Style.DEFAULT))
+        nav_btns.append(tp.btn("⬅️ Prev", f"gw_lb_page_{page - 1}", style=tp.Style.DEFAULT))
     if page < total_pages - 1:
-        nav_btns.append(rp.btn("Next ➡️", f"gw_lb_page_{page + 1}", style=rp.Style.DEFAULT))
-
-    body_lines.append(rp.divider())
+        nav_btns.append(tp.btn("Next ➡️", f"gw_lb_page_{page + 1}", style=tp.Style.PRIMARY))
     if nav_btns:
-        body_lines.append(rp.buttons(*nav_btns))
-    
-    body_lines.append(
-        rp.buttons(
-            rp.btn("🎁 My Giveaway Status", "menu_giveaway", style=rp.Style.SUCCESS),
-            rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
+        btn_rows.append(tp.buttons(*nav_btns))
+    btn_rows.append(
+        tp.buttons(
+            tp.btn("🎁 My Giveaway Status", "menu_giveaway", style=tp.Style.SUCCESS),
+            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
         )
     )
-    return rp.message(*body_lines)
+    return tp.card("🏆 Giveaway Live Leaderboard", blocks=blocks, buttons_rows=btn_rows)
 
 
 async def cast_giveaway_vote(client: Client, voter_user, candidate_id: str):
@@ -599,27 +665,27 @@ def build_admin_giveaway_panel_msg():
     sorted_p = sorted(participants.items(), key=lambda x: x[1].get("votes", 0), reverse=True)
     top_cand = sorted_p[0][1] if sorted_p else None
 
-    return rp.message(
-        rp.heading("🎁 Admin Giveaway Console"),
-        rp.divider(),
-        rp.marked(f" ⚙️ Status: {'🟢 ACTIVE' if is_active else '🔴 PAUSED'} | 🎟️ Req Coins: {cfg.get('required_coins', 3)} "),
-        rp.table(
+    return tp.message(
+        tp.heading("🎁 Admin Giveaway Console"),
+        tp.divider(),
+        tp.marked(f" ⚙️ Status: {'🟢 ACTIVE' if is_active else '🔴 PAUSED'} | 🎟️ Req Coins: {cfg.get('required_coins', 3)} "),
+        tp.table(
             rows=[
-                [rp.table_cell("Total Contestants", is_header=True), rp.table_cell("Total Votes Cast", is_header=True), rp.table_cell("Current Leader", is_header=True)],
-                [rp.table_cell(f"👥 {len(participants)}"), rp.table_cell(f"🗳️ {len(votes)}"), rp.table_cell(f"👑 {top_cand.get('name', 'None')[:14] if top_cand else 'None'} ({top_cand.get('votes', 0) if top_cand else 0})")]
+                [tp.table_cell("Total Contestants", is_header=True), tp.table_cell("Total Votes Cast", is_header=True), tp.table_cell("Current Leader", is_header=True)],
+                [tp.table_cell(f"👥 {len(participants)}"), tp.table_cell(f"🗳️ {len(votes)}"), tp.table_cell(f"👑 {top_cand.get('name', 'None')[:14] if top_cand else 'None'} ({top_cand.get('votes', 0) if top_cand else 0})")]
             ],
             bordered=True, striped=True
         ),
-        rp.divider(),
-        rp.buttons(
-            rp.btn("⏸️ Pause/Resume" if is_active else "▶️ Resume Giveaway", "gw_toggle_status", style=rp.Style.PRIMARY),
-            rp.btn("👑 Declare Winner", "gw_declare_winner", style=rp.Style.SUCCESS)
+        tp.divider(),
+        tp.buttons(
+            tp.btn("⏸️ Pause/Resume" if is_active else "▶️ Resume Giveaway", "gw_toggle_status", style=tp.Style.PRIMARY),
+            tp.btn("👑 Declare Winner", "gw_declare_winner", style=tp.Style.SUCCESS)
         ),
-        rp.buttons(
-            rp.btn("🏆 View Full Leaderboard", "giveaway_leaderboard", style=rp.Style.PRIMARY),
-            rp.btn("🗑️ Reset Contest", "gw_reset_confirm", style=rp.Style.DANGER)
+        tp.buttons(
+            tp.btn("🏆 View Full Leaderboard", "giveaway_leaderboard", style=tp.Style.PRIMARY),
+            tp.btn("🗑️ Reset Contest", "gw_reset_confirm", style=tp.Style.DANGER)
         ),
-        rp.buttons(rp.btn("🔙 Back to Database Panel", "dash_db", style=rp.Style.DANGER))
+        tp.buttons(tp.btn("🔙 Back to Database Panel", "dash_db", style=tp.Style.DANGER))
     )
 
 
@@ -630,7 +696,7 @@ async def cmd_giveaway(client: Client, message: Message):
     bot_info = getattr(client, "me", None)
     bot_uname = bot_info.username if bot_info and bot_info.username else "H4R_Contact_bot"
     msg = build_giveaway_hub_msg(message.from_user.id, bot_uname)
-    await rp.send(client, message.chat.id, msg)
+    await tp.send(client, message.chat.id, msg)
 
 
 

@@ -8,6 +8,7 @@ except ImportError:
 from pyrogram.enums import ChatMemberStatus, ParseMode
 from pyrogram.errors import RPCError, PeerIdInvalid, ChannelInvalid, ChannelPrivate
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+import telepyro_plus as tp
 
 # --- LOGGING SETUP ---
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
@@ -1346,22 +1347,22 @@ async def build_user_topic_info(client, target_uid, is_new_ticket=False, use_pro
     block_btn_text = "🟢 Unblock Student" if is_blocked else "🚫 Block Student"
     block_cb = f"t_unblock_{target_uid}" if is_blocked else f"t_block_{target_uid}"
     if username:
-        profile_btn = InlineKeyboardButton("👤 Open Student Profile", url=f"https://t.me/{username}")
+        profile_btn = tp.inline_btn("👤 Open Student Profile", url=f"https://t.me/{username}", style=tp.Style.PRIMARY)
     elif use_profile_btn:
-        profile_btn = InlineKeyboardButton("👤 Open Student Profile", user_id=target_uid)
+        profile_btn = tp.user_profile_btn("👤 Open Student Profile", target_uid, style=tp.Style.PRIMARY)
     else:
-        profile_btn = InlineKeyboardButton("👤 Open Student Profile", callback_data=f"t_open_prof_{target_uid}")
+        profile_btn = tp.inline_btn("👤 Open Student Profile", callback_data=f"t_open_prof_{target_uid}", style=tp.Style.PRIMARY)
 
-    kb = InlineKeyboardMarkup([
+    kb = tp.inline_markup(
         [
             profile_btn,
-            InlineKeyboardButton("📄 Download Data (.txt)", callback_data=f"t_user_txt_{target_uid}")
+            tp.inline_btn("📄 Download Data (.txt)", callback_data=f"t_user_txt_{target_uid}", style=tp.Style.DEFAULT),
         ],
         [
-            InlineKeyboardButton("🎁 Gift Coins", callback_data=f"giftcoin_direct_{target_uid}"),
-            InlineKeyboardButton(block_btn_text, callback_data=block_cb)
-        ]
-    ])
+            tp.inline_btn("🎁 Gift Coins", callback_data=f"giftcoin_direct_{target_uid}", style=tp.Style.SUCCESS),
+            tp.inline_btn(block_btn_text, callback_data=block_cb, style=tp.Style.SUCCESS if is_blocked else tp.Style.DANGER),
+        ],
+    )
 
     return msg_text, kb, joined_batches
 
@@ -1689,10 +1690,8 @@ async def safe_reaction(client, chat_id, message_id, emoji: str = "🔥"):
         pass
 
 def make_copy_button(text: str, copy_value: str):
-    """Creates a Telegram 1-tap CopyTextButton if supported by kurigram, else fallback."""
+    """Creates a Telegram 1-tap CopyTextButton via telepyro_plus, with safe fallback."""
     try:
-        from pyrogram.types import CopyTextButton, InlineKeyboardButton
-        return InlineKeyboardButton(text, copy_text=CopyTextButton(text=copy_value))
+        return tp.inline_btn(text, copy_text=str(copy_value), style=tp.Style.PRIMARY)
     except Exception:
-        from pyrogram.types import InlineKeyboardButton
         return InlineKeyboardButton(text, callback_data="u_main")

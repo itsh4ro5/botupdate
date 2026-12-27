@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -58,7 +58,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 from .broadcast import *
 from .wizards import *
 
@@ -166,22 +166,22 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
             "Jaise hi yeh batch bot me add hoga, bot aapko direct notification bhej dega! Tab tak ke liye dhanyawad."
         )
         try:
-            req_rcvd_msg = rp.message(
-                rp.heading("✅ Batch Request Received!"),
-                rp.divider(),
-                rp.para(
-                    ce("CHECK", "✅"), " ", rp.bold("Demand Registered: "), rp.code(text)
+            req_rcvd_msg = tp.message(
+                tp.heading("✅ Batch Request Received!"),
+                tp.divider(),
+                tp.para(
+                    ce("CHECK", "✅"), " ", tp.bold("Demand Registered: "), tp.code(text)
                 ),
-                rp.para(
-                    rp.marked(" ⏳ Added to Admin Task Checklist ")
+                tp.para(
+                    tp.marked(" ⏳ Added to Admin Task Checklist ")
                 ),
-                rp.expandable_quote([
-                    ce("INFO", "ℹ️"), " ", rp.bold("Note from Admin:\n"),
-                    rp.italic(note)
+                tp.expandable_quote([
+                    ce("INFO", "ℹ️"), " ", tp.bold("Note from Admin:\n"),
+                    tp.italic(note)
                 ]),
-                rp.buttons(rp.btn("🏠 Main Menu", "u_main", style=rp.Style.SUCCESS))
+                tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.SUCCESS))
             )
-            await rp.send(client, message.chat.id, req_rcvd_msg)
+            await tp.send(client, message.chat.id, req_rcvd_msg)
         except Exception:
             kb = [[InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]]
             await message.reply_text(
@@ -255,27 +255,27 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
         share_url = f"https://t.me/share/url?url={urllib.parse.quote(vote_link)}&text={urllib.parse.quote(f'🔥 Bhaiyon, mujhe Free Batch Giveaway me vote karein! Mera target batch: {text}. Ek vote se mera batch unlock hoga! 🗳️')}"
 
         try:
-            reg_msg = rp.message(
-                rp.heading("🎉 Giveaway Registration Confirmed!"),
-                rp.divider(),
-                rp.marked(f" 🎯 Target Batch: {text} | 🎟️ Entry Paid: {req_coins} Coins "),
-                rp.divider(),
-                rp.expandable_quote([
-                    rp.bold("📢 Ab Aage Kya Karna Hai?\n\n"),
+            reg_msg = tp.message(
+                tp.heading("🎉 Giveaway Registration Confirmed!"),
+                tp.divider(),
+                tp.marked(f" 🎯 Target Batch: {text} | 🎟️ Entry Paid: {req_coins} Coins "),
+                tp.divider(),
+                tp.expandable_quote([
+                    tp.bold("📢 Ab Aage Kya Karna Hai?\n\n"),
                     "1. Aapka candidate profile successfully create ho gaya hai!\n",
-                    "2. Neeche diye gaye ", rp.bold("Share & Rally Votes"), " button se apna link WhatsApp & Telegram study groups me bhejein.\n",
-                    "3. Har user jo aapke link se aayega, aapko ", rp.bold("+1 Vote"), " dega!\n",
-                    "4. Sabse zyada votes wale student ko unka manpasand batch bilkul ", rp.bold("FREE"), " milega! 🏆"
+                    "2. Neeche diye gaye ", tp.bold("Share & Rally Votes"), " button se apna link WhatsApp & Telegram study groups me bhejein.\n",
+                    "3. Har user jo aapke link se aayega, aapko ", tp.bold("+1 Vote"), " dega!\n",
+                    "4. Sabse zyada votes wale student ko unka manpasand batch bilkul ", tp.bold("FREE"), " milega! 🏆"
                 ]),
-                rp.para("🔗 ", rp.bold("Your Personal Voting Link:\n"), rp.code(vote_link)),
-                rp.divider(),
-                rp.buttons(
-                    rp.url_btn("📤 Share & Rally Votes", share_url, style=rp.Style.LINK),
-                    rp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=rp.Style.SUCCESS)
+                tp.para("🔗 ", tp.bold("Your Personal Voting Link:\n"), tp.code(vote_link)),
+                tp.divider(),
+                tp.buttons(
+                    tp.url_btn("📤 Share & Rally Votes", share_url, style=tp.Style.PRIMARY),
+                    tp.btn("🏆 Live Leaderboard", "giveaway_leaderboard", style=tp.Style.SUCCESS)
                 ),
-                rp.buttons(rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER))
+                tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER))
             )
-            await rp.send(client, message.chat.id, reg_msg)
+            await tp.send(client, message.chat.id, reg_msg)
         except Exception:
             kb = [
                 [InlineKeyboardButton("📤 Share & Rally Votes", url=share_url)],

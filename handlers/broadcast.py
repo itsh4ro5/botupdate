@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -58,23 +58,28 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 
 async def cmd_broadcast_start(client: Client, message: Message):
     if not message.from_user:
         return
     BROADCAST_STATE[message.from_user.id] = {"type": "broadcast", "step": "wait_msg"}
-    guide_text = (
-        "📢 **Super Broadcast Engine**\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-        "Ab aap jo message bhejenge wo bot ke sabhi users ko deliver kiya jayega.\n\n"
-        "💡 **Pro Tips for Modern Styling & Colors:**\n"
-        "• **Colored Box (Green/Orange):** Message me ````diff```` code block use karein (`+ text` for green, `! text` for orange).\n"
-        "• **Expandable Dropdown:** Text ko `**<blockquote expandable>Details</blockquote>**` me daalein.\n"
-        "• **Media Supported:** Text ke alawa photo, video ya document bhi bhej sakte hain!\n\n"
-        "👉 *Kripya apna broadcast message yahan bhejein:*"
+    guide_card = tp.card(
+        "📢 Super Broadcast Engine",
+        subtitle="TelePyro+ Multi-User Delivery Studio",
+        blocks=[
+            tp.para("Ab aap jo message bhejenge wo bot ke sabhi users ko deliver kiya jayega."),
+            tp.callout(
+                "• Colored Box: message me `diff` code block use karein (+ green, ! orange).\n"
+                "• Expandable Quote: <blockquote expandable>Details</blockquote> use karein.\n"
+                "• Media Supported: Photo, video, document ya text kuch bhi bhej sakte hain!",
+                title="Pro Tips for Modern Styling",
+                kind="tip",
+            ),
+            tp.para("👉 ", tp.bold("Kripya apna broadcast message yahan bhejein:")),
+        ],
     )
-    await message.reply_text(guide_text, parse_mode=ParseMode.MARKDOWN)
+    await send_card_reply(client, message, guide_card)
 
 
 async def cmd_post_start(client: Client, message: Message):
@@ -113,14 +118,13 @@ async def build_batch_announcement_rich_post(
     photo_path: str = None
 ):
     """
-    Builds a full richpyro Rich Message post with branded headers, dividers,
+    Builds a full TelePyro+ Rich Message post with branded headers, dividers,
     and colorful rich buttons (Primary Blue for Get Access, Success Green for Share).
     Returns (rich_msg, fallback_caption, fallback_reply_markup).
     """
     import config
     import os
     import urllib.parse
-    import richpyro as rp
 
     bot_username = getattr(config, 'BOT_USERNAME', None)
     if not bot_username:
@@ -158,37 +162,37 @@ async def build_batch_announcement_rich_post(
         "👉 <i>Click below to get direct access via our Bot:</i>"
     )
 
-    # 3. RichPyro Blocks Message
+    # 3. TelePyro+ Blocks Message
     blocks = []
     if photo_path and os.path.exists(photo_path):
         try:
-            blocks.append(rp.photo_block(rp.photo_media(photo_path)))
+            blocks.append(tp.photo_block(tp.photo_media(photo_path)))
         except Exception:
             pass
 
-    blocks.append(rp.heading(f"🎉 NEW {type_badge} BATCH ADDED!"))
-    blocks.append(rp.divider())
-    blocks.append(rp.para("📦 ", rp.bold("Batch Name: "), rp.code(cname)))
-    blocks.append(rp.para("🏷️ ", rp.bold("Access Tier: "), rp.bold(f"[{type_badge}]")))
-    blocks.append(rp.para("📂 ", rp.bold("Category: "), rp.italic(category)))
+    blocks.append(tp.heading(f"🎉 NEW {type_badge} BATCH ADDED!"))
+    blocks.append(tp.divider())
+    blocks.append(tp.para("📦 ", tp.bold("Batch Name: "), tp.code(cname)))
+    blocks.append(tp.para("🏷️ ", tp.bold("Access Tier: "), tp.bold(f"[{type_badge}]")))
+    blocks.append(tp.para("📂 ", tp.bold("Category: "), tp.italic(category)))
 
     if b_type.lower() == 'special' and coin_cost:
-        blocks.append(rp.para("🪙 ", rp.bold("Unlock Cost: "), rp.code(f"{coin_cost} Coins")))
+        blocks.append(tp.para("🪙 ", tp.bold("Unlock Cost: "), tp.code(f"{coin_cost} Coins")))
     elif b_type.lower() == 'paid' and paid_price:
-        blocks.append(rp.para("💰 ", rp.bold("Enrollment Fee: "), rp.code(str(paid_price))))
+        blocks.append(tp.para("💰 ", tp.bold("Enrollment Fee: "), tp.code(str(paid_price))))
     elif b_type.lower() == 'free':
-        blocks.append(rp.para("🆓 ", rp.bold("Access: "), rp.bold("100% Free For Everyone")))
+        blocks.append(tp.para("🆓 ", tp.bold("Access: "), tp.bold("100% Free For Everyone")))
 
-    blocks.append(rp.divider())
-    blocks.append(rp.para(rp.italic("👉 Click below to get direct access via our Bot:")))
+    blocks.append(tp.divider())
+    blocks.append(tp.para(tp.italic("👉 Click below to get direct access via our Bot:")))
     blocks.append(
-        rp.buttons(
-            rp.url_btn("🚀 Get Access Here", deep_link, style=rp.Style.PRIMARY),
-            rp.url_btn("📢 Share Batch", share_url, style=rp.Style.SUCCESS),
+        tp.buttons(
+            tp.url_btn("🚀 Get Access Here", deep_link, style=tp.Style.PRIMARY),
+            tp.url_btn("📢 Share Batch", share_url, style=tp.Style.SUCCESS),
         )
     )
 
-    rich_msg = rp.message(*blocks)
+    rich_msg = tp.message(*blocks)
     return rich_msg, caption, kb
 
 
@@ -202,7 +206,7 @@ async def send_rich_batch_post(
     message_thread_id: int = None
 ):
     """
-    Sends the announcement using richpyro Rich Message (with colorful buttons).
+    Sends the announcement using TelePyro+ Rich Message (with colorful buttons).
     Falls back cleanly to photo or standard message if rich message is not supported.
     """
     cid = int(chat_id) if str(chat_id).lstrip("-").isdigit() else chat_id
@@ -210,31 +214,36 @@ async def send_rich_batch_post(
     if message_thread_id:
         kwargs["message_thread_id"] = int(message_thread_id)
 
-    # 1. Try sending as native Rich Message (which renders richpyro styled buttons)
+    # 1. Try sending as Rich Message via telepyro_plus (supports message_thread_id & safe fallback)
     try:
-        sent = await client.send_rich_message(
+        sent = await tp.send(
+            client,
             cid,
-            rich_message=rich_msg,
+            rich_msg,
             **kwargs
         )
         if sent:
             return sent
     except Exception as e:
-        logger.debug(f"send_rich_message failed for {cid}, falling back: {e}")
+        logger.debug(f"tp.send rich post failed for {cid}, falling back: {e}")
 
-    # 2. Fallback: send_photo if photo exists
+    # 2. Fallback: tp.send_photo compiles rich_msg into <=1024-char UTF-16 caption + colored InlineKeyboardMarkup
     if photo_path and os.path.exists(photo_path):
         try:
-            return await client.send_photo(
-                cid,
-                photo=photo_path,
-                caption=caption,
-                reply_markup=reply_markup,
-                parse_mode=ParseMode.HTML,
-                **kwargs
-            )
+            return await tp.send_photo(client, cid, photo_path, rich_msg, **kwargs)
         except Exception as pe:
-            logger.debug(f"send_photo fallback failed for {cid}: {pe}")
+            logger.debug(f"tp.send_photo failed for {cid}, falling back to HTML send_photo: {pe}")
+            try:
+                return await client.send_photo(
+                    cid,
+                    photo=photo_path,
+                    caption=caption,
+                    reply_markup=reply_markup,
+                    parse_mode=ParseMode.HTML,
+                    **kwargs
+                )
+            except Exception as pe2:
+                logger.debug(f"send_photo fallback failed for {cid}: {pe2}")
 
     # 3. Fallback: standard send_message
     return await client.send_message(
@@ -250,7 +259,6 @@ async def send_batch_update_post(client: Client, cid: int, cname: str, b_type: s
     import config
     import os
     import urllib.parse
-    import richpyro as rp
     update_channel = getattr(config, 'BATCH_UPDATE_CHANNEL_ID', 0) or config.DB.get('BATCH_UPDATE_CHANNEL_ID', 0) or -1004304703943
 
     bot_username = getattr(config, 'BOT_USERNAME', None)
@@ -332,22 +340,36 @@ async def send_batch_update_post(client: Client, cid: int, cname: str, b_type: s
             for u in uids:
                 matched_uids.add(int(u))
 
+    effect = await tp.pick_effect(client, "🎉") if matched_uids else None
+    effect_id = getattr(effect, "id", None) if effect else None
+
     for target_uid in matched_uids:
+        notify_card = tp.card(
+            "🎉 Requested Batch Is Now Live!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Batch Name": str(cname),
+                        "Access Tier": tp.badge(type_badge, "live"),
+                    },
+                ),
+                tp.callout(
+                    "Aapne is batch ki demand submit ki thi. Ab yeh bot me uplabdh hai!",
+                    kind="success",
+                ),
+            ],
+            buttons_rows=[
+                tp.buttons(tp.url_btn("🚀 Open Your Requested Batch", deep_link, style=tp.Style.PRIMARY))
+            ],
+        )
         try:
-            notify_rich = rp.message(
-                rp.heading("🎉 Requested Batch Is Now Live!"),
-                rp.divider(),
-                rp.para("📦 ", rp.bold("Batch Name: "), rp.code(cname)),
-                rp.para("🏷️ ", rp.bold("Access Tier: "), rp.bold(f"[{type_badge}]")),
-                rp.divider(),
-                rp.para(rp.italic("👉 Aapne is batch ki demand submit ki thi. Ab yeh bot me uplabdh hai!")),
-                rp.buttons(
-                    rp.url_btn("🚀 Open Your Requested Batch", deep_link, style=rp.Style.PRIMARY)
-                )
-            )
-            await rp.send(client, target_uid, notify_rich)
+            await tp.send(client, target_uid, notify_card, effect_id=effect_id)
         except Exception:
-            pass
+            if effect_id is not None:
+                try:
+                    await tp.send(client, target_uid, notify_card)
+                except Exception:
+                    pass
 
 
 async def process_updatepost(client: Client, message: Message):
@@ -386,46 +408,45 @@ async def handle_broadcast_flow(client: Client, message: Message):
         state["content"] = message
         state["step"] = "confirm"
         if state["type"] == "post":
-            kb = [
-                [
-                    InlineKeyboardButton("⏱️ 3 Hours", callback_data="post_ttl_3"),
-                    InlineKeyboardButton("⏱️ 6 Hours", callback_data="post_ttl_6"),
+            ttl_card = tp.card(
+                "📢 Channel & Supergroup Post Configuration",
+                blocks=[
+                    tp.callout(
+                        "Yeh post sabhi channels aur supergroups ke 📢 Announcements topic me publish hogi.",
+                        title="Auto-Delete Timer (Self-Destruct)",
+                        kind="info",
+                    ),
+                    tp.para("⏳ ", tp.bold("Aap is post ko kitne samay baad automatically delete karna chahte hain?")),
                 ],
-                [
-                    InlineKeyboardButton("⏱️ 12 Hours", callback_data="post_ttl_12"),
-                    InlineKeyboardButton("⏱️ 24 Hours (1 Day)", callback_data="post_ttl_24"),
+                buttons_rows=[
+                    *tp.button_grid(
+                        [
+                            tp.btn("⏱️ 3 Hours", "post_ttl_3", style=tp.Style.PRIMARY),
+                            tp.btn("⏱️ 6 Hours", "post_ttl_6", style=tp.Style.PRIMARY),
+                            tp.btn("⏱️ 12 Hours", "post_ttl_12", style=tp.Style.PRIMARY),
+                            tp.btn("⏱️ 24 Hours (1 Day)", "post_ttl_24", style=tp.Style.PRIMARY),
+                            tp.btn("⏱️ 3 Days", "post_ttl_72", style=tp.Style.SUCCESS),
+                            tp.btn("⏱️ 7 Days (1 Wk)", "post_ttl_168", style=tp.Style.SUCCESS),
+                        ],
+                        cols=2,
+                    ),
+                    tp.buttons(tp.btn("♾️ Never Delete (Permanent)", "post_ttl_0", style=tp.Style.DEFAULT)),
+                    tp.buttons(tp.btn("❌ Cancel Post", "bc_no", style=tp.Style.DANGER)),
                 ],
-                [
-                    InlineKeyboardButton("⏱️ 3 Days", callback_data="post_ttl_72"),
-                    InlineKeyboardButton("⏱️ 7 Days (1 Wk)", callback_data="post_ttl_168"),
-                ],
-                [
-                    InlineKeyboardButton("♾️ Never Delete (Permanent)", callback_data="post_ttl_0"),
-                ],
-                [
-                    InlineKeyboardButton("❌ Cancel Post", callback_data="bc_no"),
-                ],
-            ]
-            await message.reply_text(
-                "📢 **Channel & Supergroup Post Configuration**\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                "Yeh post sabhi channels aur supergroups ke **📢 Announcements** topic me publish hogi.\n\n"
-                "⏳ **Auto-Delete Timer (Self-Destruct):**\n"
-                "Aap is post ko kitne samay baad automatically delete karna chahte hain?",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN,
             )
+            await send_card_reply(client, message, ttl_card)
             return True
         else:
-            kb = [
-                [InlineKeyboardButton("🚀 Send Broadcast Now", callback_data="bc_yes")],
-                [InlineKeyboardButton("❌ Cancel Broadcast", callback_data="bc_no")],
-            ]
-            await message.reply_text(
-                "📢 **Broadcast Confirmation**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\nKya aap sach me yeh message sabhi users ko broadcast karna chahte hain?",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN,
+            confirm_bc = tp.confirm_card(
+                "📢 Broadcast Confirmation",
+                "Kya aap sach me yeh message bot ke sabhi users ko broadcast karna chahte hain?",
+                confirm_data="bc_yes",
+                cancel_data="bc_no",
+                confirm_label="🚀 Send Broadcast Now",
+                cancel_label="❌ Cancel Broadcast",
+                danger=False,
             )
+            await send_card_reply(client, message, confirm_bc)
             return True
     return False
 
@@ -507,27 +528,48 @@ async def broadcast_callback(client: Client, q: CallbackQuery):
 
             if index > 0 and index % 25 == 0:
                 try:
-                    await q.edit_message_text(
-                        f"📡 **Posting In Progress...**\n\n"
-                        f"📤 Sent: `{count} / {total_targets}`\n"
-                        f"❌ Failed: `{failed_count}`\n"
-                        f"⏱️ Self-Destruct: `{ttl_label}`"
+                    pct = min(100, int((index / max(1, total_targets)) * 100))
+                    prog_card = tp.card(
+                        "📡 Publishing Post...",
+                        blocks=[
+                            tp.meter("Publish Progress", pct),
+                            tp.kv_table(
+                                {
+                                    "Sent": f"{count} / {total_targets}",
+                                    "Failed": str(failed_count),
+                                    "Self-Destruct": ttl_label,
+                                },
+                                code_values=True,
+                            ),
+                        ],
                     )
+                    await tp.safe_edit(client, q.message.chat.id, q.message.id, prog_card)
                 except Exception:
                     pass
 
         await save_data_async()
         del BROADCAST_STATE[uid]
 
-        await q.edit_message_text(
-            f"✅ **Post Successfully Published!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"📤 **Sent To:** `{count} chats`\n"
-            f"❌ **Failed:** `{failed_count}`\n"
-            f"⏳ **Auto-Delete Timer:** `{ttl_label}`\n"
-            f"🗑️ **Scheduled For Self-Destruct:** `{scheduled_count} messages`\n\n"
-            f"💡 *Supergroups me post unke '📢 Announcements' topic me gayi hai, aur channels me direct broadcast hui hai.*",
-            parse_mode=ParseMode.MARKDOWN,
+        post_summary = tp.card(
+            "✅ Post Successfully Published!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Status": tp.badge("PUBLISHED", "ok"),
+                        "Sent To": f"{count} chats",
+                        "Failed": str(failed_count),
+                        "Auto-Delete Timer": ttl_label,
+                        "Scheduled Cleanup": f"{scheduled_count} messages",
+                    },
+                    code_values=True,
+                ),
+                tp.callout(
+                    "Supergroups me post unke '📢 Announcements' topic me gayi hai, aur channels me direct broadcast hui hai.",
+                    kind="success",
+                ),
+            ],
         )
+        await tp.safe_edit(client, q.message.chat.id, q.message.id, post_summary)
         return
 
     # ---------------------------------------------------------
@@ -572,25 +614,47 @@ async def broadcast_callback(client: Client, q: CallbackQuery):
                     blocked_count += 1
                     blocked_to_kick.append(int(tid))
 
-            # Live Progress Update (Har 50 users ke baad msg update hoga)
+            # Live Progress Update (Har 50 users ke baad rich meter card update hoga)
             if index > 0 and index % 50 == 0:
                 try:
-                    await q.edit_message_text(
-                        f"📡 **Broadcasting In Progress...**\n\n"
-                        f"📤 Sent: `{count} / {total_targets}`\n"
-                        f"🚫 Blocked/Removed: `{blocked_count}`"
+                    pct = min(100, int((index / max(1, total_targets)) * 100))
+                    bc_prog = tp.card(
+                        "📡 Broadcasting In Progress...",
+                        blocks=[
+                            tp.meter("Delivery Progress", pct),
+                            tp.kv_table(
+                                {
+                                    "Sent": f"{count} / {total_targets}",
+                                    "Blocked / Removed": str(blocked_count),
+                                },
+                                code_values=True,
+                            ),
+                        ],
                     )
+                    await tp.safe_edit(client, q.message.chat.id, q.message.id, bc_prog)
                 except Exception:
                     pass
 
-        # Final Success Message
-        await q.edit_message_text(
-            f"✅ **Broadcast Completed!**\n\n"
-            f"📤 Successfully Sent: `{count}`\n"
-            f"🚫 Blocked & Removed: `{blocked_count}`\n\n"
-            f"💡 *Jin users ne bot ko block kiya tha, unhe sabhi premium/free batches se nikal diya gaya hai (Mandatory channel me abhi bhi hain).* ",
-            parse_mode=ParseMode.MARKDOWN
+        # Final Success Card
+        bc_summary = tp.card(
+            "✅ Broadcast Completed!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Status": tp.badge("DONE", "ok"),
+                        "Successfully Sent": str(count),
+                        "Blocked / Removed": str(blocked_count),
+                        "Total Targets": str(total_targets),
+                    },
+                    code_values=True,
+                ),
+                tp.callout(
+                    "Jin users ne bot ko block kiya tha, unhe sabhi premium/free batches se nikal diya gaya hai (Mandatory channel me abhi bhi hain).",
+                    kind="info",
+                ),
+            ],
         )
+        await tp.safe_edit(client, q.message.chat.id, q.message.id, bc_summary)
 
         del BROADCAST_STATE[uid]
 
@@ -692,22 +756,23 @@ async def cmd_add_group(client: Client, message: Message):
                     if topic_id:
                         DB.setdefault("ANNOUNCEMENT_TOPICS", {})[str(chat.id)] = int(topic_id)
                         try:
-                            banner_rich = rp.message(
-                                rp.heading("📢 Official Announcements Channel"),
-                                rp.divider(),
-                                rp.para("👋 ", rp.bold("Welcome to the Official Announcements topic!")),
-                                rp.para(
+                            banner_rich = tp.message(
+                                tp.heading("📢 Official Announcements Channel"),
+                                tp.divider(),
+                                tp.para("👋 ", tp.bold("Welcome to the Official Announcements topic!")),
+                                tp.para(
                                     "📌 Sabhi official batch updates, new releases, timetable alerts, "
                                     "aur important notices isi topic me aayenge."
                                 ),
-                                rp.divider(),
-                                rp.para(rp.italic("🔔 Is topic ke notifications ON rakhein taaki koi important update miss na ho!"))
+                                tp.divider(),
+                                tp.para(tp.italic("🔔 Is topic ke notifications ON rakhein taaki koi important update miss na ho!"))
                             )
                             banner = None
                             try:
-                                banner = await client.send_rich_message(
+                                banner = await tp.send(
+                                    client,
                                     chat.id,
-                                    rich_message=banner_rich,
+                                    banner_rich,
                                     message_thread_id=int(topic_id)
                                 )
                             except Exception:

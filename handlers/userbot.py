@@ -12,7 +12,7 @@ import json
 import random
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatAction, ChatMemberStatus, ChatType, ParseMode
@@ -59,7 +59,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 
 
 class HumanForwardPacer:

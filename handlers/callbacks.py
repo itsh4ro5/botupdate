@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -60,7 +60,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 from .economy import *
 from .admin import *
 from .batches import *
@@ -114,7 +114,7 @@ async def general_callback(client: Client, q: CallbackQuery):
         elif data == "dash_locks":
             await q.answer()
             msg = build_security_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data.startswith("toggle_"):
             if not is_admin(uid):
                 return await q.answer("❌ Access Denied!", show_alert=True)
@@ -139,11 +139,11 @@ async def general_callback(client: Client, q: CallbackQuery):
             else:
                 await q.answer()
             msg = build_security_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "dash_db":
             await q.answer()
             msg = build_database_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "start_topic_arranger":
             await q.answer()
             if not is_admin(uid):
@@ -156,49 +156,49 @@ async def general_callback(client: Client, q: CallbackQuery):
                 "step": "topicarr_source",
                 "back_cb": "dash_db"
             }
-            msg = rp.message(
-                rp.heading("🗂️ Topic Arrangement Tool"),
-                rp.divider(),
-                rp.expandable_quote([
-                    rp.bold("📌 Tool Overview:\n\n"),
+            msg = tp.message(
+                tp.heading("🗂️ Topic Arrangement Tool"),
+                tp.divider(),
+                tp.expandable_quote([
+                    tp.bold("📌 Tool Overview:\n\n"),
                     "Yeh tool Source Channel ke sabhi contents ko unke caption me diye gaye Topic name ke hisab se Destination Supergroup me naye Topics banakar auto-sort karega.\n\n",
-                    "• ", rp.bold("Forward Tag:"), " Completely Removed (Direct Copy) ❌\n",
-                    "• ", rp.bold("Engine:"), " User Session Account (Not Bot) ✅\n",
-                    "• ", rp.bold("Auto Topic Creator:"), " Har unique topic ka dedicated forum topic banega ✅\n",
-                    "• ", rp.bold("Original Caption:"), " Watermark aur caption 100% intact rahega ✅"
+                    "• ", tp.bold("Forward Tag:"), " Completely Removed (Direct Copy) ❌\n",
+                    "• ", tp.bold("Engine:"), " User Session Account (Not Bot) ✅\n",
+                    "• ", tp.bold("Auto Topic Creator:"), " Har unique topic ka dedicated forum topic banega ✅\n",
+                    "• ", tp.bold("Original Caption:"), " Watermark aur caption 100% intact rahega ✅"
                 ]),
-                rp.divider(),
-                rp.para("👉 ", rp.bold("Step 1/4:"), " Kripya ", rp.bold("Source Channel ID"), " bhejein (jahan se files leni hain):"),
-                rp.expandable_quote([
-                    rp.bold("📌 Example:\n"),
-                    rp.code("-1002345678901"), "\n\n",
-                    rp.italic("Bot aur Userbot dono is channel me member/admin hone chahiye.")
+                tp.divider(),
+                tp.para("👉 ", tp.bold("Step 1/4:"), " Kripya ", tp.bold("Source Channel ID"), " bhejein (jahan se files leni hain):"),
+                tp.expandable_quote([
+                    tp.bold("📌 Example:\n"),
+                    tp.code("-1002345678901"), "\n\n",
+                    tp.italic("Bot aur Userbot dono is channel me member/admin hone chahiye.")
                 ]),
-                rp.divider(),
-                rp.buttons(rp.btn("❌ Cancel", "wiz_cancel", style=rp.Style.DANGER))
+                tp.divider(),
+                tp.buttons(tp.btn("❌ Cancel", "wiz_cancel", style=tp.Style.DANGER))
             )
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data in ["dash_testers", "sec_testers"]:
             if not is_owner(uid):
                 return await q.answer("❌ Only Owner can manage testers.", show_alert=True)
             await q.answer()
             back_target = "dash_locks" if data == "sec_testers" else "dash_db"
             msg = build_testers_panel_msg(back_cb=back_target)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data in ["dash_batches", "adash_batches"]:
             await q.answer()
             back_cb = "goto_admin_panel" if data.startswith("adash_") else "dash_home"
             msg = build_batches_panel_msg(back_cb=back_cb)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "dash_staff":
             await q.answer()
             msg = build_staff_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data in ["dash_comms", "adash_comms"]:
             await q.answer()
             back_cb = "goto_admin_panel" if data.startswith("adash_") else "dash_home"
             msg = build_comms_panel_msg(back_cb=back_cb)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "userbot_details":
             await q.answer()
             if uid != OWNER_ID and str(uid) != str(OWNER_ID):
@@ -206,7 +206,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             session = DB.get("USERBOT_SESSION")
             phone = DB.get("USERBOT_PHONE", "Not Found")
             msg = build_userbot_panel_msg(session, phone)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "userbot_logout":
             if uid != OWNER_ID and str(uid) != str(OWNER_ID):
                 return
@@ -216,18 +216,18 @@ async def general_callback(client: Client, q: CallbackQuery):
             if os.path.exists("temp_owner.session"):
                 os.remove("temp_owner.session")
             await q.answer("✅ Session Deleted Successfully!", show_alert=True)
-            logout_msg = rp.message(
-                rp.heading("🤖 USERBOT CONTROL PANEL"),
-                rp.para("⚠️ ", rp.bold("Userbot is now LOGGED OUT.")),
-                rp.divider(),
-                rp.expandable_quote("Userbot session successfully terminate ho gaya hai."),
-                rp.buttons(
-                    rp.btn("🔑 Login (Phone + OTP)", "input_userbotphone", style=rp.Style.SUCCESS),
-                    rp.btn("📝 Paste Session String", "input_userbotsession", style=rp.Style.DEFAULT),
-                    rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DANGER)
+            logout_msg = tp.message(
+                tp.heading("🤖 USERBOT CONTROL PANEL"),
+                tp.para("⚠️ ", tp.bold("Userbot is now LOGGED OUT.")),
+                tp.divider(),
+                tp.expandable_quote("Userbot session successfully terminate ho gaya hai."),
+                tp.buttons(
+                    tp.btn("🔑 Login (Phone + OTP)", "input_userbotphone", style=tp.Style.SUCCESS),
+                    tp.btn("📝 Paste Session String", "input_userbotsession", style=tp.Style.DEFAULT),
+                    tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER)
                 )
             )
-            await rp.edit(client, q.message.chat.id, q.message.id, logout_msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, logout_msg)
         elif data == "userbot_resend_sms":
             if uid != OWNER_ID and str(uid) != str(OWNER_ID):
                 return await q.answer("❌ Owner only.", show_alert=True)
@@ -423,18 +423,18 @@ async def general_callback(client: Client, q: CallbackQuery):
         elif data == "adash_users":
             await q.answer()
             msg = build_admin_users_panel_msg(back_cb="goto_admin_panel")
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "adash_approvals":
             await q.answer()
             msg = build_admin_approvals_panel_msg(back_cb="goto_admin_panel")
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
         elif data == "act_vouchers":
             await q.answer()
             await cmd_list_vouchers(client, q.message)
         elif data == "dash_commands":
             await q.answer()
             msg = build_commands_manual_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         # =====================================================================
         # 📥 RESTORE OLD BATCHES WIZARD & GUIDE
@@ -469,7 +469,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             if not reqs:
                 await send_ephemeral_reply(q.id, "📭 Abhi tak koi batch requests nahi aayi hain.", chat_id=q.message.chat.id)
                 msg = build_batch_requests_msg(page=0)
-                return await rp.edit(client, q.message.chat.id, q.message.id, msg)
+                return await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
             def _sort_key(item):
                 bname, uids = item
@@ -484,7 +484,7 @@ async def general_callback(client: Client, q: CallbackQuery):
                 await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
             except Exception:
                 msg = build_batch_requests_msg(page=0)
-                await rp.edit(client, q.message.chat.id, q.message.id, msg)
+                await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         # =====================================================================
         # 📋 BATCH REQUESTS ADVANCED MANAGEMENT SUITE (TABS, DETAIL, ACTIONS)
@@ -931,13 +931,13 @@ async def general_callback(client: Client, q: CallbackQuery):
                     role = "👑 Owner" if str(aid) == str(OWNER_ID) else "🧑‍💼 Admin"
                     lines.append(f"• {role}: {name} (ID: `{aid}`) @{username}")
             
-            admin_msg = rp.message(
-                rp.heading("📋 Bot Admins List"),
-                rp.divider(),
-                rp.expandable_quote("\n".join(lines)),
-                rp.buttons(rp.btn("🔙 Back to Staff Menu", "dash_staff", style=rp.Style.DANGER))
+            admin_msg = tp.message(
+                tp.heading("📋 Bot Admins List"),
+                tp.divider(),
+                tp.expandable_quote("\n".join(lines)),
+                tp.buttons(tp.btn("🔙 Back to Staff Menu", "dash_staff", style=tp.Style.DANGER))
             )
-            await rp.edit(client, q.message.chat.id, q.message.id, admin_msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, admin_msg)
         elif data == "act_backup":
             await q.answer("Sending...")
             await cmd_backup(client, q.message)
@@ -1037,23 +1037,31 @@ async def general_callback(client: Client, q: CallbackQuery):
                     streak_boxes.append(f"D{day}: ⚪")
 
             bar_display = " | ".join(streak_boxes)
-            kb = [
-                [InlineKeyboardButton("💳 View Student Wallet", callback_data="my_info"), InlineKeyboardButton("🏆 View Leaderboard", callback_data="show_leaderboard")],
-                [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-            ]
-
-            msg_text = (
-                f"🔥 **Daily Streak Claimed!** 🔥\n"
-                f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"🎉 **Badhai ho! Streak Active!**\n\n"
-                f"⚡ **Current Streak:** `{streak} Days`\n"
-                f"💰 **Reward Added:** `+{reward_coins} Coins`\n"
-                f"💎 **Total Balance:** `{user_info['referral_count']} Coins`\n\n"
-                f"📅 **7-Day Streak Tracker:**\n"
-                f"`[{bar_display}]`\n\n"
-                f"💡 *Roz bot open karke claim karein! Day 7 par milega Mega Bonus!*"
+            streak_card = tp.card(
+                "🔥 Daily Streak Claimed!",
+                subtitle=f"Day {streak} of 7 • Streak Active",
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Current Streak": f"{streak} Days",
+                            "Reward Added": f"+{reward_coins} Coins",
+                            "Total Balance": f"{user_info['referral_count']} Coins",
+                            "7-Day Tracker": bar_display,
+                        },
+                        code_values=True,
+                    ),
+                    tp.meter("Weekly Bonus", int((streak / 7) * 100)),
+                    tp.callout("Roz bot open karke claim karein! Day 7 par milega Mega Bonus!", kind="tip"),
+                ],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("💳 View Student Wallet", "my_info", style=tp.Style.PRIMARY),
+                        tp.btn("🏆 View Leaderboard", "show_leaderboard", style=tp.Style.SUCCESS),
+                    ),
+                    tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+                ],
             )
-            await q.edit_message_text(msg_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, streak_card)
 
         # =====================================================================
         # 🏆 LIVE REFERRAL LEADERBOARD & PAGINATION
@@ -1108,16 +1116,19 @@ async def general_callback(client: Client, q: CallbackQuery):
         elif data == "req_batch_btn":
             await q.answer()
             USER_FLOW_STATE[uid] = "wait_batch_req"
-            kb = [[InlineKeyboardButton("❌ Cancel", callback_data="cancel_user_flow")]]
-            await q.edit_message_text(
-                "🙋 **Request a New Batch / Course**\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                "Aapko kaun sa batch chahiye? Kripya uska poora naam type karke message bhejein.\n\n"
-                "*(Jaise: 'PW Yakeen NEET 2026', 'Khan Sir UPSC Foundation', 'Civil Booster')*\n\n"
-                "Admin aapki demand review karke batch bot me add karenge! 🚀",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
+            req_card = tp.card(
+                "🙋 Request a New Batch / Course",
+                blocks=[
+                    tp.para("Aapko kaun sa batch chahiye? Kripya uska poora naam type karke chat me bhejein."),
+                    tp.callout(
+                        "Examples: 'PW Yakeen NEET 2026', 'Khan Sir UPSC Foundation', 'Civil Booster'\n"
+                        "Admin aapki demand review karke batch bot me add karenge!",
+                        kind="tip",
+                    ),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel", "cancel_user_flow", style=tp.Style.DANGER))],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, req_card)
 
         # =====================================================================
         # 🎟️ REDEEM PROMO VOUCHER
@@ -1125,15 +1136,15 @@ async def general_callback(client: Client, q: CallbackQuery):
         elif data == "redeem_voucher_btn":
             await q.answer()
             USER_FLOW_STATE[uid] = "wait_voucher_code"
-            kb = [[InlineKeyboardButton("❌ Cancel", callback_data="cancel_user_flow")]]
-            await q.edit_message_text(
-                "🎟️ **Redeem Promo Voucher**\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                "Agar aapke paas koi Promo Code ya Gift Coupon hai, toh use yahan type karke message bhejein:\n\n"
-                "💡 *Check our Updates Channel for surprise promo code drops!*",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
+            v_card = tp.card(
+                "🎟️ Redeem Promo Voucher",
+                blocks=[
+                    tp.para("Agar aapke paas koi Promo Code ya Gift Coupon hai, toh use yahan type karke message bhejein."),
+                    tp.callout("Check our Updates Channel for surprise promo code drops!", kind="info"),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel", "cancel_user_flow", style=tp.Style.DANGER))],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, v_card)
 
         elif data == "cancel_user_flow":
             await q.answer("Cancelled")
@@ -1303,10 +1314,10 @@ async def general_callback(client: Client, q: CallbackQuery):
             await q.answer()
             user_key = uid if uid in DB["USER_DATA"] else str(uid)
             u_data = DB["USER_DATA"].get(user_key, {})
-            widget = build_student_wallet_widget(uid, u_data)
-            pm = to_pyrogram_markup(widget.get("reply_markup"))
+            from .economy import build_student_wallet_card
+            wallet_card = build_student_wallet_card(uid, q.from_user, u_data)
             try:
-                await q.edit_message_text(widget["text"], reply_markup=pm, parse_mode=ParseMode.HTML)
+                await tp.edit(client, q.message.chat.id, q.message.id, wallet_card)
             except MessageNotModified:
                 pass
             return
@@ -1314,10 +1325,10 @@ async def general_callback(client: Client, q: CallbackQuery):
         elif data.startswith("wallet_refresh_"):
             user_key = uid if uid in DB["USER_DATA"] else str(uid)
             u_data = DB["USER_DATA"].get(user_key, {})
-            widget = build_student_wallet_widget(uid, u_data)
-            pm = to_pyrogram_markup(widget.get("reply_markup"))
+            from .economy import build_student_wallet_card
+            wallet_card = build_student_wallet_card(uid, q.from_user, u_data)
             try:
-                await q.edit_message_text(widget["text"], reply_markup=pm, parse_mode=ParseMode.HTML)
+                await tp.edit(client, q.message.chat.id, q.message.id, wallet_card)
                 await q.answer("🔄 Live Wallet Refreshed!", show_alert=False)
             except MessageNotModified:
                 await q.answer("✅ Wallet is already up-to-date!", show_alert=False)
@@ -1394,72 +1405,50 @@ async def general_callback(client: Client, q: CallbackQuery):
                 total_inv = u_data.get("total_invited", 0)
                 is_vip = u_data.get("tier") == "vip"
 
-                progress_bar = render_progress_bar(total_inv, 25, length=10)
+                vip_pct = min(100, int((total_inv / 25) * 100))
 
-                refer_elements = [
-                    rp.heading("🎁 Refer & Earn Rewards"),
-                    rp.divider(),
-                    rp.para(
-                        ce("TROPHY", "🏆"), " ",
-                        rp.marked(" Milestone Bonus: Har 5 refers par +1 EXTRA Coin! ")
+                refer_blocks = [
+                    tp.kv_table(
+                        {
+                            "Your Tier": tp.badge("VIP REFERRER", "pro") if is_vip else tp.badge("STANDARD", "info"),
+                            "Total Referred": f"{total_inv} Users",
+                            "Wallet Balance": f"{pts} Coins",
+                            "VIP Progress": f"{total_inv} / 25 Refers",
+                        },
+                        code_values=True,
                     ),
-                    rp.para(
-                        ce("CROWN", "👑"), " ",
-                        rp.marked(" VIP Elite Tag: 25 refers cross karne par auto unlock! ")
+                    tp.meter("VIP Goal", vip_pct),
+                    tp.callout(
+                        "Har 5 refers par +1 EXTRA Coin bonus! 25 refers par automatic VIP Elite badge unlock hota hai!",
+                        title="Milestone Rewards",
+                        kind="tip",
                     ),
-                    rp.divider(),
-                    rp.para(
-                        ce("CROWN", "👑"), " ", rp.bold("Your Tier: "),
-                        rp.marked(" 👑 VIP Referrer 🌟 ") if is_vip else rp.italic("Standard Referrer")
-                    ) if is_vip else rp.para(
-                        ce("STATS", "📊"), " ", rp.bold("VIP Goal Progress: "),
-                        rp.code(f"[{progress_bar}] {total_inv}/25")
+                    *tp.accordion(
+                        [
+                            (
+                                "🔗 Personal Referral Invite Link",
+                                f"{ref_link}\n\nNiche 1-Tap Copy button ya Telegram/WhatsApp share button use karein!",
+                            )
+                        ],
+                        open_first=True,
                     ),
-                    rp.para(
-                        ce("CHECK", "✅"), " ", rp.bold("Total Referred: "), rp.code(f"{total_inv} Users"),
-                        "  |  ",
-                        ce("DIAMOND", "💎"), " ", rp.bold("Wallet Balance: "), rp.code(f"{pts} Coins")
-                    ),
-                    rp.expandable_quote([
-                        ce("LINK", "🔗"), " ", rp.bold("Your Personal Referral Link:\n"),
-                        rp.code(ref_link), "\n\n",
-                        rp.italic("Niche diye gaye copy button ya sharing links se dosto ko invite karein!")
-                    ]),
-                    rp.buttons(rp.copy_btn("📋 1-Tap Copy Invite Link", ref_link)),
-                    rp.buttons(
-                        rp.url_btn("✈️ Share on Telegram", tg_share_url),
-                        rp.url_btn("💬 Share on WhatsApp", wa_share_url)
-                    ),
-                    rp.buttons(
-                        rp.btn("🏆 Top 10 Leaderboard", "show_leaderboard", style=rp.Style.SUCCESS),
-                        rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
-                    )
                 ]
-
-                try:
-                    ref_msg = rp.message(*refer_elements)
-                    await rp.edit(client, q.message.chat.id, q.message.id, ref_msg)
-                except Exception as e_rich:
-                    if "MESSAGE_NOT_MODIFIED" in str(e_rich):
-                        return
-                    logger.warning(f"Rich edit failed for Refer & Earn ({e_rich}), falling back to markdown")
-                    fallback_text = (
-                        "🎁 **Refer & Earn Rewards**\n"
-                        "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                        "🏆 Milestone Bonus: Har 5 refers par +1 EXTRA Coin!\n"
-                        "👑 VIP Elite Tag: 25 refers cross karne par auto unlock!\n"
-                        "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                        f"👑 **Your Tier:** {'👑 VIP Referrer 🌟' if is_vip else 'Standard Referrer'}\n"
-                        f"{('📊 **VIP Goal Progress:** `[' + progress_bar + f'] {total_inv}/25`') if not is_vip else ''}\n"
-                        f"✅ **Total Referred:** `{total_inv} Users` | 💎 **Wallet Balance:** `{pts} Coins`\n\n"
-                        f"🔗 **Your Personal Referral Link:**\n`{ref_link}`\n\n"
-                        "_Niche diye gaye buttons se dosto ko invite karein:_"
-                    )
-                    kb = [
-                        [InlineKeyboardButton("✈️ Share on Telegram", url=tg_share_url), InlineKeyboardButton("💬 Share on WhatsApp", url=wa_share_url)],
-                        [InlineKeyboardButton("🏆 Top 10 Leaderboard", callback_data="show_leaderboard"), InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-                    ]
-                    await q.edit_message_text(fallback_text, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+                refer_msg = tp.card(
+                    "🎁 Refer & Earn Rewards",
+                    blocks=refer_blocks,
+                    buttons_rows=[
+                        tp.buttons(tp.copy_btn("📋 1-Tap Copy Invite Link", ref_link, style=tp.Style.PRIMARY)),
+                        tp.buttons(
+                            tp.url_btn("✈️ Share on Telegram", tg_share_url, style=tp.Style.SUCCESS),
+                            tp.url_btn("💬 Share on WhatsApp", wa_share_url, style=tp.Style.SUCCESS),
+                        ),
+                        tp.buttons(
+                            tp.btn("🏆 Top 10 Leaderboard", "show_leaderboard", style=tp.Style.PRIMARY),
+                            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                        ),
+                    ],
+                )
+                await tp.safe_edit(client, q.message.chat.id, q.message.id, refer_msg)
             except Exception as e:
                 if "MESSAGE_NOT_MODIFIED" in str(e):
                     return
@@ -1475,7 +1464,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             bot_info = getattr(client, "me", None)
             bot_uname = bot_info.username if bot_info and bot_info.username else "H4R_Contact_bot"
             msg = build_giveaway_hub_msg(uid, bot_uname)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "giveaway_enter_prompt":
             await q.answer()
@@ -1486,19 +1475,19 @@ async def general_callback(client: Client, q: CallbackQuery):
                 return await q.answer(f"❌ Kam se kam {req_coins} Coins chahiye! Pehle refer karein.", show_alert=True)
             
             USER_FLOW_STATE[uid] = "wait_giveaway_batch"
-            prompt_msg = rp.message(
-                rp.heading("🎟️ Giveaway Entry Registration"),
-                rp.divider(),
-                rp.para("👉 ", rp.bold("Aapko Giveaway jeetne par konsa Batch chahiye?")),
-                rp.expandable_quote([
-                    rp.bold("📌 Example:\n"),
-                    rp.code("SSC JE 2026 Foundation Batch C - Civil"), "\n\n",
-                    rp.italic("Apne manpasand batch ka naam likh kar chat me bhejein.\n3 Coins aapki entry fee ke roop me use honge aur aapka Candidate Profile create ho jayega!")
+            prompt_msg = tp.message(
+                tp.heading("🎟️ Giveaway Entry Registration"),
+                tp.divider(),
+                tp.para("👉 ", tp.bold("Aapko Giveaway jeetne par konsa Batch chahiye?")),
+                tp.expandable_quote([
+                    tp.bold("📌 Example:\n"),
+                    tp.code("SSC JE 2026 Foundation Batch C - Civil"), "\n\n",
+                    tp.italic("Apne manpasand batch ka naam likh kar chat me bhejein.\n3 Coins aapki entry fee ke roop me use honge aur aapka Candidate Profile create ho jayega!")
                 ]),
-                rp.divider(),
-                rp.buttons(rp.btn("❌ Cancel Entry", "menu_giveaway", style=rp.Style.DANGER))
+                tp.divider(),
+                tp.buttons(tp.btn("❌ Cancel Entry", "menu_giveaway", style=tp.Style.DANGER))
             )
-            await rp.edit(client, q.message.chat.id, q.message.id, prompt_msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, prompt_msg)
 
         elif data == "giveaway_leaderboard" or data.startswith("gw_lb_page_"):
             await q.answer()
@@ -1510,7 +1499,7 @@ async def general_callback(client: Client, q: CallbackQuery):
                 except Exception:
                     page = 0
             msg = build_giveaway_leaderboard_msg(page=page, current_uid=uid)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "menu_batch_demands" or data.startswith("demands_page_"):
             await q.answer()
@@ -1524,7 +1513,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             bot_info = getattr(client, "me", None)
             bot_uname = bot_info.username if bot_info and bot_info.username else "H4R_Contact_bot"
             msg = build_student_batch_demands_msg(uid, bot_uname, page=page)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("votedmd_"):
             d_idx = data.split("_")[1]
@@ -1537,7 +1526,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             bot_info = getattr(client, "me", None)
             bot_uname = bot_info.username if bot_info and bot_info.username else "H4R_Contact_bot"
             msg = build_student_batch_demands_msg(uid, bot_uname, page=0)
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "dash_giveaway":
             await q.answer()
@@ -1545,7 +1534,7 @@ async def general_callback(client: Client, q: CallbackQuery):
                 return await q.answer("❌ Sirf Admins ke liye.", show_alert=True)
             from .economy import build_admin_giveaway_panel_msg
             msg = build_admin_giveaway_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "gw_toggle_status":
             await q.answer()
@@ -1557,7 +1546,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             await q.answer(f"✅ Giveaway is now {'ACTIVE' if cfg['active'] else 'PAUSED'}!", show_alert=True)
             from .economy import build_admin_giveaway_panel_msg
             msg = build_admin_giveaway_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "gw_declare_winner":
             await q.answer()
@@ -1587,7 +1576,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             await q.answer(f"👑 Winner Declared:\n{w_name} ({w_votes} Votes)\nBatch: {w_batch}", show_alert=True)
             from .economy import build_admin_giveaway_panel_msg
             msg = build_admin_giveaway_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "gw_reset_confirm":
             await q.answer()
@@ -1599,7 +1588,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             await q.answer("🗑️ Giveaway contestants and votes reset successfully!", show_alert=True)
             from .economy import build_admin_giveaway_panel_msg
             msg = build_admin_giveaway_panel_msg()
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
         # --- HOME MENU: VACANCIES & RECRUITMENT RADAR ---
         elif data == "menu_vacancies":
@@ -1609,26 +1598,27 @@ async def general_callback(client: Client, q: CallbackQuery):
                 vac_app_url = f"{url}?uid={uid}&tab=vacancies"
                 vacs = DB.get("EXAM_VACANCIES", config.DEFAULT_VACANCIES)
 
-                txt = (
-                    "📢 **2026 Active Government Exam Vacancies & Alerts**\n"
-                    "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    "⚡ *Live recruitment radar for competitive aspirants:*\n\n"
-                )
-
-                kb = []
+                blocks = [
+                    tp.callout("Live recruitment radar for competitive aspirants:", title="2026 Exam Vacancies", kind="info")
+                ]
+                vac_rows = []
+                apply_btns = []
                 for idx, v in enumerate(vacs[:4], 1):
-                    txt += (
-                        f"**{idx}. {v.get('title')}**\n"
-                        f"🏛️ *Org:* `{v.get('org')}` | 👥 *Posts:* `{v.get('total_posts')}`\n"
-                        f"📅 *Last Date:* **{v.get('last_date')}**\n\n"
-                    )
+                    vac_rows.append((
+                        f"{idx}. {v.get('org')}",
+                        f"{v.get('title')} • Posts: {v.get('total_posts')} • Last: {v.get('last_date')}",
+                    ))
                     if v.get("apply_link"):
-                        kb.append([InlineKeyboardButton(f"🚀 Apply: {v.get('org')}", url=v.get("apply_link"))])
+                        apply_btns.append(tp.url_btn(f"🚀 Apply: {v.get('org')}", v.get("apply_link"), style=tp.Style.SUCCESS))
+                if vac_rows:
+                    blocks.append(tp.kv_table(vac_rows, key_header="Org", val_header="Details"))
 
-                kb.append([InlineKeyboardButton("📱 Open Full Vacancy Radar (Mini App)", web_app=WebAppInfo(url=vac_app_url))])
-                kb.append([InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")])
+                btn_rows = list(tp.button_grid(apply_btns, cols=2)) if apply_btns else []
+                btn_rows.append(tp.buttons(tp.webapp_btn("📱 Open Full Vacancy Radar (Mini App)", vac_app_url, style=tp.Style.PRIMARY)))
+                btn_rows.append(tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)))
 
-                await q.edit_message_text(txt, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+                vac_card = tp.card("📢 2026 Active Govt Exam Vacancies", blocks=blocks, buttons_rows=btn_rows)
+                await tp.safe_edit(client, q.message.chat.id, q.message.id, vac_card)
             except Exception as e_vac:
                 if "MESSAGE_NOT_MODIFIED" not in str(e_vac):
                     logger.error(f"Menu Vacancies Error: {e_vac}")
@@ -1641,27 +1631,31 @@ async def general_callback(client: Client, q: CallbackQuery):
                 url = getattr(config, "WEB_APP_URL", "") or "https://itsh4r01-user-manager.hf.space"
                 quiz_app_url = f"{url}?uid={uid}&tab=study"
 
-                txt = (
-                    "🧠 **Multi-Subject Exam Practice Quiz Arena**\n"
-                    "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    "🎯 *Available Subject Arenas:*\n"
-                    "• 🏛️ **Indian Polity** (Articles, Writs, Amendments)\n"
-                    "• 📜 **Modern History** (Freedom Struggle & Movements)\n"
-                    "• 🌍 **Geography** (Rivers, Passes, National Parks)\n"
-                    "• 📈 **Indian Economy** (RBI, Inflation, Budget)\n"
-                    "• 📐 **CSAT Math & Aptitude** (Speed Math, Ratios)\n"
-                    "• 🧠 **Logical Reasoning** (Coding, Puzzles)\n"
-                    "• 🧬 **General Science** (Physics, Bio, Space Tech)\n"
-                    "• 📰 **Current Affairs** (High-Yield 2026 Milestones)\n\n"
-                    "🎁 **Daily Challenge:** Score ≥3 to claim **+1.0 Study Coins**!\n\n"
-                    "👇 *Tap below to launch the interactive Quiz Arena:* "
+                quiz_card = tp.card(
+                    "🧠 Multi-Subject Exam Practice Quiz Arena",
+                    subtitle="Daily Challenge • Earn +1.0 Study Coin",
+                    blocks=[
+                        tp.kv_table(
+                            {
+                                "🏛️ Indian Polity": "Articles, Writs, Amendments",
+                                "📜 Modern History": "Freedom Struggle & Movements",
+                                "🌍 Geography": "Rivers, Passes, National Parks",
+                                "📈 Indian Economy": "RBI, Inflation, Budget",
+                                "📐 CSAT & Reasoning": "Speed Math, Ratios, Puzzles",
+                                "🧬 Science & CA": "Physics, Bio, 2026 Milestones",
+                            },
+                        ),
+                        tp.callout("Score >= 3 in daily challenge to claim +1.0 Study Coins!", kind="success"),
+                    ],
+                    buttons_rows=[
+                        tp.buttons(tp.webapp_btn("🧠 Launch Multi-Subject Quiz Arena", quiz_app_url, style=tp.Style.PRIMARY)),
+                        tp.buttons(
+                            tp.btn("🏆 Top Leaderboard", "show_leaderboard", style=tp.Style.SUCCESS),
+                            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                        ),
+                    ],
                 )
-                kb = [
-                    [InlineKeyboardButton("🧠 Launch Multi-Subject Quiz Arena", web_app=WebAppInfo(url=quiz_app_url))],
-                    [InlineKeyboardButton("🏆 Top Leaderboard", callback_data="show_leaderboard")],
-                    [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-                ]
-                await q.edit_message_text(txt, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+                await tp.safe_edit(client, q.message.chat.id, q.message.id, quiz_card)
             except Exception as e_quiz:
                 if "MESSAGE_NOT_MODIFIED" not in str(e_quiz):
                     logger.error(f"Menu Quizzes Error: {e_quiz}")
@@ -1677,14 +1671,16 @@ async def general_callback(client: Client, q: CallbackQuery):
                 return await q.answer("👑 Yeh sirf VIP Referrers ke liye hai!", show_alert=True)
 
             materials_link = DB.get("VIP_MATERIALS_LINK")
-            kb = [[InlineKeyboardButton("🔙 Back", callback_data="u_main")]]
+            btn_list = []
             if materials_link:
-                kb.insert(0, [InlineKeyboardButton("📂 Open Materials", url=materials_link)])
-                txt = "💎 **VIP Course Materials**\n\nYeh sirf Elite Referrers ke liye hai. Neeche button se access karein."
+                btn_list.append(tp.url_btn("📂 Open Materials", materials_link, style=tp.Style.SUCCESS))
+                vip_callout = tp.callout("Yeh exclusive section sirf Elite VIP Referrers ke liye hai. Niche button se access karein.", kind="success")
             else:
-                txt = "💎 **VIP Course Materials**\n\nAdmin abhi materials link update kar rahe hain. Jald hi yahan se access milega!"
+                vip_callout = tp.callout("Admin abhi materials link update kar rahe hain. Jald hi yahan se access milega!", kind="info")
+            btn_list.append(tp.btn("🔙 Back", "u_main", style=tp.Style.DANGER))
 
-            await q.edit_message_text(txt, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+            vip_card = tp.card("💎 VIP Course Materials", blocks=[vip_callout], buttons_rows=tp.button_grid(btn_list, cols=1))
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, vip_card)
 
         # =====================================================================
         # 🎁 VIP-ONLY: CLAIM MONTHLY BONUS
@@ -1707,11 +1703,15 @@ async def general_callback(client: Client, q: CallbackQuery):
             await save_data_async()
 
             await q.answer("🎉 +2 Coins Claimed!", show_alert=True)
-            await q.edit_message_text(
-                "🎉 **MONTHLY BONUS CLAIMED!**\n\n💎 **+2 Coins** aapke wallet me add ho gaye hain, sirf VIP hone ke naate!",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Main Menu", callback_data="u_main")]]),
-                parse_mode=ParseMode.MARKDOWN
+            bonus_card = tp.card(
+                "🎉 MONTHLY BONUS CLAIMED!",
+                blocks=[
+                    tp.callout("💎 +2 Coins aapke wallet me add ho gaye hain, sirf VIP hone ke naate!", kind="success"),
+                    tp.kv_table({"New Balance": f"{DB['USER_DATA'][user_key]['referral_count']} Coins", "Tier": tp.badge("VIP ELITE", "pro")}, code_values=True),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("🔙 Main Menu", "u_main", style=tp.Style.DANGER))],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, bonus_card)
             await send_vip_treat(client, uid)
 
         # --- MANDATORY CHANNEL VERIFICATION & REFERRAL PROCESSOR ---
@@ -1757,14 +1757,16 @@ async def general_callback(client: Client, q: CallbackQuery):
             if not DB.get("TEST_BOT_LINK"):
                 return await q.answer("  Test Bot is not setup by Admin yet!", show_alert=True)
             await q.answer("Verifying & Generating Link...")
-            kb = [[InlineKeyboardButton("🤖 Open Test Bot", url=DB.get("TEST_BOT_LINK"))]]
+            tb_card = tp.card(
+                "🤖 Test Bot Access Verification",
+                blocks=[
+                    tp.callout("You are verified! Tap below to open the Test Series Portal.", kind="success"),
+                    tp.kv_table({"Status": tp.badge("VERIFIED", "ok"), "Expires In": tp.countdown(timedelta(seconds=60))}),
+                ],
+                buttons_rows=[tp.buttons(tp.url_btn("🤖 Open Test Bot", DB.get("TEST_BOT_LINK"), style=tp.Style.PRIMARY))],
+            )
             try:
-                sent_msg = await client.send_message(
-                    uid,
-                    "  **Test Bot Access Verification:**\n\nYou are verified! Click the button below to open the Test Series Website.",
-                    reply_markup=InlineKeyboardMarkup(kb),
-                    parse_mode=ParseMode.MARKDOWN,
-                )
+                sent_msg = await tp.send(client, uid, tb_card)
                 await schedule_delete(client, sent_msg, delay=60)
             except Exception:
                 pass
@@ -1842,62 +1844,67 @@ async def general_callback(client: Client, q: CallbackQuery):
             joined_batches = [r for r in results if r is not None]
 
             if not joined_batches:
-                return await q.edit_message_text(
-                    "  Aap abhi kisi bhi batch me join nahi hain.",
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Menu", callback_data="u_main")]]),
-                    parse_mode=ParseMode.MARKDOWN,
+                empty_card = tp.card(
+                    "📚 My Batches",
+                    blocks=[tp.callout("Aap abhi kisi bhi batch me join nahi hain.", kind="warn")],
+                    buttons_rows=[
+                        tp.buttons(
+                            tp.btn("🌐 Browse All Batches", "all_batches_0", style=tp.Style.PRIMARY),
+                            tp.btn("🔙 Back to Menu", "u_main", style=tp.Style.DANGER),
+                        )
+                    ],
                 )
+                return await tp.safe_edit(client, q.message.chat.id, q.message.id, empty_card)
 
             MAX_PER_PAGE = 8
             total_batches = len(joined_batches)
             start_idx = page * MAX_PER_PAGE
             end_idx = start_idx + MAX_PER_PAGE
 
-            kb = []
+            batch_rows = []
             for cid, name, status_type in joined_batches[start_idx:end_idx]:
                 clean_id = str(cid).replace('-100', '')
                 if status_type == "Unlocked":
                     button_text = f"✨ {name} [UNLOCKED]"
+                    bstyle = tp.Style.SUCCESS
                 else:
                     button_text = f"⚡ {name}"
+                    bstyle = tp.Style.PRIMARY
+                batch_rows.append(tp.buttons(tp.url_btn(button_text, f"https://t.me/c/{clean_id}/1", style=bstyle)))
 
-                kb.append([InlineKeyboardButton(button_text, url=f"https://t.me/c/{clean_id}/1")])
-
+            nav = []
             if page > 0:
-                kb.append([InlineKeyboardButton("🔙 Previous Page", callback_data=f"my_batches_{page-1}")])
+                nav.append(tp.btn("🔙 Previous Page", f"my_batches_{page-1}", style=tp.Style.DEFAULT))
             if end_idx < total_batches:
-                kb.append([InlineKeyboardButton("Next Page ➡️", callback_data=f"my_batches_{page+1}")])
-            kb.append([InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")])
+                nav.append(tp.btn("Next Page ➡️", f"my_batches_{page+1}", style=tp.Style.PRIMARY))
+            if nav:
+                batch_rows.append(tp.buttons(*nav))
+            batch_rows.append(tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)))
 
-            await q.edit_message_text(
-                f"  **My Batches (Page {page+1})**\n\nYahan wo sabhi batches hain jisme aap join hain ya unlocked hain. Click karke access karein:",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN,
+            myb_card = tp.card(
+                f"📚 My Batches (Page {page+1})",
+                blocks=[
+                    tp.kv_table({"Showing": f"{len(joined_batches[start_idx:end_idx])} of {total_batches} joined/unlocked batches"}, code_values=True),
+                    tp.callout("Niche kisi bhi batch par click karke direct access karein.", kind="info"),
+                ],
+                buttons_rows=batch_rows,
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, myb_card)
 
         elif data.startswith("all_batches_"):
             await q.answer()
             categories = DB.get("CATEGORIES", DEFAULT_CATEGORIES)
-            cat_rows = []
-            row = []
-            for i, cat in enumerate(categories):
-                row.append(rp.btn(f"📁 {cat}", f"showcat_{i}", style=rp.Style.DEFAULT))
-                if len(row) == 2:
-                    cat_rows.append(rp.buttons(*row))
-                    row = []
-            if row:
-                cat_rows.append(rp.buttons(*row))
+            cat_btns = [tp.btn(f"📁 {cat}", f"showcat_{i}", style=tp.Style.PRIMARY if i == 0 else tp.Style.DEFAULT) for i, cat in enumerate(categories)]
 
-            msg = rp.message(
-                rp.heading("📂 All Batches Catalog"),
-                rp.para("Apni exam preparation ke liye neeche se ", rp.bold("Category"), " chunein:"),
-                rp.divider(),
-                *cat_rows,
-                rp.buttons(
-                    rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
-                )
+            msg = tp.card(
+                "📂 All Batches Catalog",
+                blocks=[tp.callout("Apni exam preparation ke liye niche se Category chunein:", kind="info")],
+                buttons_rows=[
+                    *tp.button_grid(cat_btns, cols=2),
+                    tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+                ],
             )
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         # --- CATEGORY DETAILS WITH SPECIAL BATCHES BUTTON ---
         elif data.startswith("showcat_"):
@@ -1905,27 +1912,31 @@ async def general_callback(client: Client, q: CallbackQuery):
             cat_idx = int(data.split("_")[1])
             cat_name = DB.get("CATEGORIES", DEFAULT_CATEGORIES)[cat_idx]
 
-            msg = rp.message(
-                rp.heading(f"📁 {cat_name}"),
-                rp.para("Aapko kis type ke batch chahiye? Neeche category options chunein:"),
-                rp.divider(),
-                rp.expandable_quote([
-                    rp.bold("ℹ️ Available Batch Options:\n\n"),
-                    rp.bold("• "), "🆓 ", rp.bold("Free Batches"), " — ", rp.italic("100% Free study courses, direct access bina kisi cost ke\n\n"),
-                    rp.bold("• "), "💰 ", rp.bold("Paid Batches"), " — ", rp.italic("Premium batches, full structured lectures aur study material\n\n"),
-                    rp.bold("• "), "✨ ", rp.bold("Special Batches"), " — ", rp.italic("Referral coins se free me unlock hone wale courses\n\n"),
-                    rp.bold("• "), "🎁 ", rp.bold("Refer & Earn"), " — ", rp.italic("Friends ko invite karein aur free coins earn karein")
-                ]),
-                rp.buttons(rp.btn("🆓 Free Batches", f"listcat_{cat_idx}_free_0", style=rp.Style.SUCCESS)),
-                rp.buttons(rp.btn("💰 Paid Batches", f"listcat_{cat_idx}_paid_0", style=rp.Style.DEFAULT)),
-                rp.buttons(rp.btn("✨ Special Batches", f"listcat_{cat_idx}_special_0", style=rp.Style.SUCCESS)),
-                rp.buttons(rp.btn("🎁 Refer & Earn", "menu_refer", style=rp.Style.SUCCESS)),
-                rp.buttons(
-                    rp.btn("🔙 Back to Categories", "all_batches_0", style=rp.Style.DANGER),
-                    rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
-                )
+            msg = tp.card(
+                f"📁 {cat_name}",
+                subtitle="Choose your preferred batch access tier",
+                blocks=[
+                    tp.comparison_table(
+                        ["Tier", "Cost", "Access"],
+                        [
+                            ["🆓 Free", "₹0 (3 Free / 1 Coin All)", "Auto-Approve"],
+                            ["💰 Paid", "Batch Fee", "Full Course + DPPs"],
+                            ["✨ Special", "Study Coins", "Referral Rewards"],
+                        ],
+                    ),
+                ],
+                buttons_rows=[
+                    tp.buttons(tp.btn("🆓 Free Batches", f"listcat_{cat_idx}_free_0", style=tp.Style.SUCCESS)),
+                    tp.buttons(tp.btn("💰 Paid Batches", f"listcat_{cat_idx}_paid_0", style=tp.Style.PRIMARY)),
+                    tp.buttons(tp.btn("✨ Special Batches", f"listcat_{cat_idx}_special_0", style=tp.Style.SUCCESS)),
+                    tp.buttons(tp.btn("🎁 Refer & Earn", "menu_refer", style=tp.Style.SUCCESS)),
+                    tp.buttons(
+                        tp.btn("🔙 Back to Categories", "all_batches_0", style=tp.Style.DANGER),
+                        tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                    ),
+                ],
             )
-            await rp.edit(client, q.message.chat.id, q.message.id, msg)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("setextcat_"):
             await q.answer()
@@ -1965,13 +1976,13 @@ async def general_callback(client: Client, q: CallbackQuery):
             cat_name = DB.get("CATEGORIES", DEFAULT_CATEGORIES)[cat_idx]
             if b_type == "free":
                 source_dict = DB.get("FREE_CHANNELS", {})
-                prefix, btn_style = "⚡", rp.Style.SUCCESS
+                prefix, btn_style = "⚡", tp.Style.SUCCESS
             elif b_type == "paid":
                 source_dict = DB.get("PAID_CHANNELS", {})
-                prefix, btn_style = "👑", rp.Style.DEFAULT
+                prefix, btn_style = "👑", tp.Style.DEFAULT
             else:
                 source_dict = DB.get("SPECIAL_CHANNELS", {})
-                prefix, btn_style = "✨", rp.Style.SUCCESS
+                prefix, btn_style = "✨", tp.Style.SUCCESS
 
             filtered_batches = []
             seen_cids = set()
@@ -1987,16 +1998,17 @@ async def general_callback(client: Client, q: CallbackQuery):
                     filtered_batches.append((norm_cid, name))
 
             if not filtered_batches:
-                empty_msg = rp.message(
-                    rp.heading(f"📂 {cat_name} ({b_type.title()})"),
-                    rp.divider(),
-                    rp.para("⚠️ Is category (", rp.bold(cat_name), ") me abhi koi ", rp.bold(f"{b_type.title()} Batch"), " nahi hai."),
-                    rp.buttons(
-                        rp.btn("🔙 Back", f"showcat_{cat_idx}", style=rp.Style.DANGER),
-                        rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
-                    )
+                empty_msg = tp.card(
+                    f"📂 {cat_name} ({b_type.title()})",
+                    blocks=[tp.callout(f"Is category ({cat_name}) me abhi koi {b_type.title()} Batch nahi hai.", kind="warn")],
+                    buttons_rows=[
+                        tp.buttons(
+                            tp.btn("🔙 Back", f"showcat_{cat_idx}", style=tp.Style.DANGER),
+                            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                        )
+                    ],
                 )
-                return await rp.edit(client, q.message.chat.id, q.message.id, empty_msg)
+                return await tp.safe_edit(client, q.message.chat.id, q.message.id, empty_msg)
 
             MAX_PER_PAGE = 10
             total = len(filtered_batches)
@@ -2014,28 +2026,27 @@ async def general_callback(client: Client, q: CallbackQuery):
                     cb_data = f"view_p_{cid}"
                 else:
                     cb_data = f"view_s_{cid}"
-                batch_rows.append(rp.buttons(rp.btn(f"{prefix} {name}", cb_data, style=btn_style)))
+                batch_rows.append(tp.buttons(tp.btn(f"{prefix} {name}", cb_data, style=btn_style)))
 
             nav_btns = []
             if page > 0:
-                nav_btns.append(rp.btn("🔙 Previous Page", f"listcat_{cat_idx}_{b_type}_{page-1}", style=rp.Style.DEFAULT))
+                nav_btns.append(tp.btn("🔙 Previous Page", f"listcat_{cat_idx}_{b_type}_{page-1}", style=tp.Style.DEFAULT))
             if end_idx < total:
-                nav_btns.append(rp.btn("Next Page ➡️", f"listcat_{cat_idx}_{b_type}_{page+1}", style=rp.Style.DEFAULT))
+                nav_btns.append(tp.btn("Next Page ➡️", f"listcat_{cat_idx}_{b_type}_{page+1}", style=tp.Style.PRIMARY))
             if nav_btns:
-                batch_rows.append(rp.buttons(*nav_btns))
+                batch_rows.append(tp.buttons(*nav_btns))
 
-            batch_rows.append(rp.buttons(
-                rp.btn("📂 Category Menu", f"showcat_{cat_idx}", style=rp.Style.DANGER),
-                rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
+            batch_rows.append(tp.buttons(
+                tp.btn("📂 Category Menu", f"showcat_{cat_idx}", style=tp.Style.DANGER),
+                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
             ))
 
-            list_msg = rp.message(
-                rp.heading(f"📂 {cat_name} ({b_type.title()})"),
-                rp.para("Neeche diye gaye batches par click karein:"),
-                rp.divider(),
-                *batch_rows
+            list_msg = tp.card(
+                f"📂 {cat_name} ({b_type.title()})",
+                blocks=[tp.callout("Niche diye gaye kisi bhi batch par click karein:", kind="info")],
+                buttons_rows=batch_rows,
             )
-            await rp.edit(client, q.message.chat.id, q.message.id, list_msg)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, list_msg)
 
         elif data.startswith("delcat_"):
             await q.answer()
@@ -2094,25 +2105,38 @@ async def general_callback(client: Client, q: CallbackQuery):
                 pts = user_rec.get("referral_count", 0)
                 await q.answer()
                 if pts >= 1:
-                    kb = [
-                        [InlineKeyboardButton("🔓 Unlock All Free Batches (Cost: 1 Coin)", callback_data="unlock_all_free")],
-                        [InlineKeyboardButton("🔙 Back", callback_data="u_main")],
-                    ]
-                    return await q.edit_message_text(
-                        f"🔒 **Free Batches Locked**\n\nAapne apni **{FREE_LIMIT} free** batches use kar li hain.\nAapke paas **{pts} Coins** hain. **1 Coin** use karke saari (baaki) Free Batches hamesha ke liye unlock karein — dobara coin nahi lagega.",
-                        reply_markup=InlineKeyboardMarkup(kb),
-                        parse_mode=ParseMode.MARKDOWN
+                    lock_card = tp.card(
+                        "🔒 Free Batches Locked",
+                        blocks=[
+                            tp.callout(
+                                f"Aapne apni {FREE_LIMIT} free batches use kar li hain. "
+                                f"Aapke paas {pts} Coins hain — 1 Coin use karke saari Free Batches hamesha ke liye unlock karein!",
+                                kind="info",
+                            ),
+                            tp.kv_table({"Wallet Balance": f"{pts} Coins", "One-Time Unlock": "1 Coin"}, code_values=True),
+                        ],
+                        buttons_rows=[
+                            tp.buttons(tp.btn("🔓 Unlock All Free Batches (1 Coin)", "unlock_all_free", style=tp.Style.SUCCESS)),
+                            tp.buttons(tp.btn("🔙 Back", "u_main", style=tp.Style.DANGER)),
+                        ],
                     )
+                    return await tp.safe_edit(client, q.message.chat.id, q.message.id, lock_card)
                 else:
-                    kb = [
-                        [InlineKeyboardButton("🎁 Get Refer Link", callback_data="menu_refer")],
-                        [InlineKeyboardButton("🔙 Back", callback_data="u_main")],
-                    ]
-                    return await q.edit_message_text(
-                        f"🔒 **Free Batches Locked**\n\nAapne apni **{FREE_LIMIT} free** batches use kar li hain. Aage ke liye **1 Coin** chahiye.\nApne dosto ko refer karke coins earn karein!",
-                        reply_markup=InlineKeyboardMarkup(kb),
-                        parse_mode=ParseMode.MARKDOWN
+                    lock_card = tp.card(
+                        "🔒 Free Batches Locked",
+                        blocks=[
+                            tp.callout(
+                                f"Aapne apni {FREE_LIMIT} free batches use kar li hain. Aage ke liye 1 Coin chahiye. "
+                                "Apne dosto ko refer karke coins earn karein!",
+                                kind="warn",
+                            ),
+                        ],
+                        buttons_rows=[
+                            tp.buttons(tp.btn("🎁 Get Refer Link", "menu_refer", style=tp.Style.SUCCESS)),
+                            tp.buttons(tp.btn("🔙 Back", "u_main", style=tp.Style.DANGER)),
+                        ],
                     )
+                    return await tp.safe_edit(client, q.message.chat.id, q.message.id, lock_card)
 
             if await is_already_in_channel_pyro(client, cid, uid):
                 return await q.answer("  Already Joined!", show_alert=True)
@@ -2137,16 +2161,24 @@ async def general_callback(client: Client, q: CallbackQuery):
                     joined_free.append(cid)
                     await save_data_async()
 
-                kb = [
-                    [InlineKeyboardButton("🚀 Join Batch", url=l.invite_link, style=ButtonStyle.PRIMARY)],
-                    [InlineKeyboardButton("🔗 Share Batch with Friends", callback_data=f"share_btn_{cid}", style=ButtonStyle.SUCCESS)]
-                ]
-                sent_msg = await client.send_message(
-                    uid,
-                    f"  <b>Link Generated!</b>\n\n<b>{bname}</b>\n\n  <i>Request auto-approved.</i>\n  <i>(Expires in 1 min)</i>",
-                    reply_markup=InlineKeyboardMarkup(kb),
-                    parse_mode=ParseMode.HTML,
+                link_card = tp.card(
+                    "🚀 Link Generated!",
+                    blocks=[
+                        tp.callout("Join request will be auto-approved upon click!", kind="success"),
+                        tp.kv_table(
+                            {
+                                "Batch": str(bname),
+                                "Status": tp.badge("AUTO-APPROVED", "ok"),
+                                "Expires In": tp.countdown(timedelta(seconds=60)),
+                            },
+                        ),
+                    ],
+                    buttons_rows=[
+                        tp.buttons(tp.url_btn("🚀 Join Batch", l.invite_link, style=tp.Style.SUCCESS)),
+                        tp.buttons(tp.btn("🔗 Share Batch with Friends", f"share_btn_{cid}", style=tp.Style.PRIMARY)),
+                    ],
                 )
+                sent_msg = await tp.send(client, uid, link_card)
                 await schedule_delete(client, sent_msg, delay=60)
                 await q.answer("Sent to DM")
             except Exception as e:
@@ -2161,11 +2193,12 @@ async def general_callback(client: Client, q: CallbackQuery):
 
             if DB["USER_DATA"].get(user_key, {}).get("free_unlocked", False):
                 await q.answer()
-                return await q.edit_message_text(
-                    "✅ Free Batches pehle se unlocked hain!",
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Main Menu", callback_data="u_main")]]),
-                    parse_mode=ParseMode.MARKDOWN
+                already_card = tp.card(
+                    "✅ Already Unlocked!",
+                    blocks=[tp.callout("Free Batches pehle se unlocked hain!", kind="success")],
+                    buttons_rows=[tp.buttons(tp.btn("🔙 Main Menu", "u_main", style=tp.Style.DANGER))],
                 )
+                return await tp.safe_edit(client, q.message.chat.id, q.message.id, already_card)
 
             if pts < 1:
                 return await q.answer("❌ Aapke paas enough coins nahi hain!", show_alert=True)
@@ -2175,14 +2208,17 @@ async def general_callback(client: Client, q: CallbackQuery):
             await save_data_async()
 
             await q.answer("🎉 Free Batches Unlocked!", show_alert=True)
-            await q.edit_message_text(
-                "🎉 **Free Batches Unlocked!**\n\nAb aap kisi bhi Free Batch par click karke turant join kar sakte hain — dobara coin nahi lagega.",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🌐 All Batches", callback_data="all_batches_0")],
-                    [InlineKeyboardButton("🔙 Main Menu", callback_data="u_main")]
-                ]),
-                parse_mode=ParseMode.MARKDOWN
+            unlocked_card = tp.card(
+                "🎉 Free Batches Unlocked!",
+                blocks=[tp.callout("Ab aap kisi bhi Free Batch par click karke turant join kar sakte hain — dobara coin nahi lagega.", kind="success")],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("🌐 All Batches", "all_batches_0", style=tp.Style.PRIMARY),
+                        tp.btn("🔙 Main Menu", "u_main", style=tp.Style.DANGER),
+                    )
+                ],
             )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, unlocked_card)
 
         elif data.startswith("view_p_"):
             cid = int(data.split("_")[2])
@@ -2192,28 +2228,33 @@ async def general_callback(client: Client, q: CallbackQuery):
             bname = DB.get("ALL_CHATS", {}).get(cid) or DB.get("PAID_CHANNELS", {}).get(cid) or f"Paid Batch {cid}"
             bcat = DB.get("BATCH_CATEGORIES", {}).get(str(cid), "Premium Batches")
             price = DB.get("BATCH_PRICES", {}).get(str(cid), "Affordable / Contact Admin")
-            
-            kb = [
-                [InlineKeyboardButton("🔑 Request Access / Buy", callback_data=f"req_access_{cid}")],
-                [InlineKeyboardButton("🔗 Share Batch with Friends", callback_data=f"share_btn_{cid}")],
-                [InlineKeyboardButton("🔙 Back to Main Menu", callback_data="u_main")],
-            ]
-            msg_text = (
-                f"👑 **PREMIUM / PAID BATCH**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                f"📦 **Batch Name:** `{bname}`\n"
-                f"📁 **Category:** `{bcat}`\n"
-                f"💰 **Batch Price / Fee:** `{price}`\n\n"
-                f"ℹ️ Is batch me high quality lectures, structured DPPs aur complete study notes shamil hain.\n"
-                f"Access lene ke liye neeche **'🔑 Request Access / Buy'** button par tap karein!"
+
+            paid_card = tp.card(
+                "👑 PREMIUM / PAID BATCH",
+                blocks=[
+                    tp.kv_table(
+                        {
+                            "Batch Name": str(bname),
+                            "Category": str(bcat),
+                            "Fee / Price": str(price),
+                            "Tier": tp.badge("PREMIUM", "pro"),
+                        },
+                    ),
+                    tp.callout(
+                        "Is batch me high quality lectures, structured DPPs aur complete study notes shamil hain. "
+                        "Access lene ke liye 'Request Access / Buy' button dabayein!",
+                        kind="info",
+                    ),
+                ],
+                buttons_rows=[
+                    tp.buttons(tp.btn("🔑 Request Access / Buy", f"req_access_{cid}", style=tp.Style.SUCCESS)),
+                    tp.buttons(
+                        tp.btn("🔗 Share Batch", f"share_btn_{cid}", style=tp.Style.PRIMARY),
+                        tp.btn("🔙 Back", "u_main", style=tp.Style.DANGER),
+                    ),
+                ],
             )
-            try:
-                await q.edit_message_text(
-                    msg_text,
-                    reply_markup=InlineKeyboardMarkup(kb),
-                    parse_mode=ParseMode.MARKDOWN,
-                )
-            except Exception:
-                pass
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, paid_card)
 
         # =====================================================================
         # 🌟 VIEW SPECIAL BATCH DETAILS & UNLOCK LOGIC
@@ -2230,31 +2271,40 @@ async def general_callback(client: Client, q: CallbackQuery):
             pts = DB["USER_DATA"].get(user_key, {}).get("referral_count", 0)
             coin_word = "Coin" if cost == 1 else "Coins"
 
-            kb = []
+            btn_rows = []
             if is_unlocked:
                 clean_id = str(cid).replace('-100', '')
-                kb.append([InlineKeyboardButton("🚀 Join Special Batch", url=f"https://t.me/c/{clean_id}/1")])
-                status_str = "🎉 Unlocked!"
+                btn_rows.append(tp.buttons(tp.url_btn("🚀 Join Special Batch", f"https://t.me/c/{clean_id}/1", style=tp.Style.SUCCESS)))
+                status_badge = tp.badge("UNLOCKED", "ok")
+                desc_kind = "success"
                 desc = "Aapne is batch ko successfully unlock kar liya hai."
+            elif pts >= cost:
+                btn_rows.append(tp.buttons(tp.btn(f"🔓 Unlock Batch ({cost} {coin_word})", f"unlock_s_{cid}", style=tp.Style.SUCCESS)))
+                status_badge = tp.badge("READY TO UNLOCK", "info")
+                desc_kind = "info"
+                desc = f"Aapke paas {pts} Coins hain. Aap {cost} {coin_word} use karke is batch ko unlock kar sakte hain."
             else:
-                if pts >= cost:
-                    kb.append([InlineKeyboardButton(f"🔓 Unlock Batch (Cost: {cost} {coin_word})", callback_data=f"unlock_s_{cid}")])
-                    status_str = "🔒 Locked"
-                    desc = f"Aapke paas **{pts} Coins** hain. Aap {cost} {coin_word} use karke is batch ko unlock kar sakte hain."
-                else:
-                    kb.append([InlineKeyboardButton("🎁 Get Refer Link", callback_data="menu_refer")])
-                    status_str = "🔒 Locked (Not Enough Coins)"
-                    desc = f"Aapke paas enough coins nahi hain. Is batch ko unlock karne ke liye aapko **{cost} {coin_word}** chahiye.\nApne dosto ko refer karke coins earn karein!"
+                btn_rows.append(tp.buttons(tp.btn("🎁 Get Refer Link", "menu_refer", style=tp.Style.SUCCESS)))
+                status_badge = tp.badge("LOCKED", "warn")
+                desc_kind = "warn"
+                desc = f"Is batch ko unlock karne ke liye aapko {cost} {coin_word} chahiye (abhi {pts} Coins hain). Dosto ko refer karke coins earn karein!"
 
-            kb.append([InlineKeyboardButton("🔗 Share Batch with Friends", callback_data=f"share_btn_{cid}")])
-            kb.append([InlineKeyboardButton("🔙 Back", callback_data="u_main")])
-
-            await q.edit_message_text(
-                f"✨ **SPECIAL BATCH:** `{bname}`\n\n"
-                f"**Status:** `{status_str}`\n\n{desc}",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
+            btn_rows.append(
+                tp.buttons(
+                    tp.btn("🔗 Share Batch", f"share_btn_{cid}", style=tp.Style.PRIMARY),
+                    tp.btn("🔙 Back", "u_main", style=tp.Style.DANGER),
+                )
             )
+            sp_card = tp.card(
+                f"✨ SPECIAL BATCH",
+                subtitle=str(bname),
+                blocks=[
+                    tp.kv_table({"Status": status_badge, "Unlock Cost": f"{cost} {coin_word}", "Your Coins": str(pts)}),
+                    tp.callout(desc, kind=desc_kind),
+                ],
+                buttons_rows=btn_rows,
+            )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, sp_card)
 
         # =====================================================================
         # 🔓 UNLOCK SPECIAL BATCH (DEDUCT PER-BATCH COIN COST)
@@ -2284,29 +2334,34 @@ async def general_callback(client: Client, q: CallbackQuery):
                     name=f"Unlocked-{uid}",
                     member_limit=1
                 )
-                kb = [
-                    [InlineKeyboardButton("🚀 Join Special Batch", url=l.invite_link)],
-                    [InlineKeyboardButton("🔙 Main Menu", callback_data="u_main")]
-                ]
-                await q.edit_message_text(
-                    f"🎉 **SUCCESS!**\n\nAapne **{cost} {coin_word}** use karke **{bname}** successfully unlock kar liya hai.\nNeeche diye gaye button par click karke direct join karein.",
-                    reply_markup=InlineKeyboardMarkup(kb),
-                    parse_mode=ParseMode.MARKDOWN
+                done_card = tp.card(
+                    "🎉 SPECIAL BATCH UNLOCKED!",
+                    subtitle=str(bname),
+                    blocks=[
+                        tp.callout(f"Aapne {cost} {coin_word} use karke yeh batch unlock kar liya hai. Niche button par click karke direct join karein!", kind="success"),
+                        tp.kv_table({"Remaining Coins": str(DB['USER_DATA'][user_key]['referral_count'])}, code_values=True),
+                    ],
+                    buttons_rows=[
+                        tp.buttons(tp.url_btn("🚀 Join Special Batch", l.invite_link, style=tp.Style.SUCCESS)),
+                        tp.buttons(tp.btn("🔙 Main Menu", "u_main", style=tp.Style.DANGER)),
+                    ],
                 )
+                await tp.safe_edit(client, q.message.chat.id, q.message.id, done_card)
                 if DB["USER_DATA"].get(user_key, {}).get("tier") == "vip":
                     await send_vip_treat(client, uid)
             except Exception as e:
                 logger.error(f"Unlock Special Batch Error: {e}")
                 clean_id = str(cid).replace('-100', '')
-                kb = [
-                    [InlineKeyboardButton("🚀 Open Special Batch", url=f"https://t.me/c/{clean_id}/1")],
-                    [InlineKeyboardButton("🔙 Main Menu", callback_data="u_main")]
-                ]
-                await q.edit_message_text(
-                    f"🎉 **SUCCESS!**\n\nAapne **1 Coin** use karke **{bname}** successfully unlock kar liya hai.",
-                    reply_markup=InlineKeyboardMarkup(kb),
-                    parse_mode=ParseMode.MARKDOWN
+                fb_card = tp.card(
+                    "🎉 SPECIAL BATCH UNLOCKED!",
+                    subtitle=str(bname),
+                    blocks=[tp.callout(f"Aapne {cost} {coin_word} use karke yeh batch successfully unlock kar liya hai.", kind="success")],
+                    buttons_rows=[
+                        tp.buttons(tp.url_btn("🚀 Open Special Batch", f"https://t.me/c/{clean_id}/1", style=tp.Style.SUCCESS)),
+                        tp.buttons(tp.btn("🔙 Main Menu", "u_main", style=tp.Style.DANGER)),
+                    ],
                 )
+                await tp.safe_edit(client, q.message.chat.id, q.message.id, fb_card)
 
         elif data.startswith("req_access_"):
             cid = int(data.split("_")[2])
@@ -2367,16 +2422,25 @@ async def general_callback(client: Client, q: CallbackQuery):
                     except Exception as e:
                         logger.error(f"Admin notification failed: {e}")
 
-                kb = [[InlineKeyboardButton("🔑 Send Join Request", url=l.invite_link)]]
-                user_msg_obj = await client.send_message(
-                    uid,
-                    f"📨 <b>Access Request Created!</b>\n\n"
-                    f"📦 <b>{bname}</b>\n\n"
-                    f"👉 <b>Important:</b> Neeche diye gaye button par click karke channel join request submit karein.\n"
-                    f"Admin ke approve karte hi aap channel me successfully add ho jayenge!",
-                    reply_markup=InlineKeyboardMarkup(kb),
-                    parse_mode=ParseMode.HTML,
+                req_card = tp.card(
+                    "📨 Access Request Created!",
+                    blocks=[
+                        tp.kv_table(
+                            {
+                                "Batch": str(bname),
+                                "Status": tp.badge("PENDING APPROVAL", "pending"),
+                                "Expires In": tp.countdown(timedelta(hours=24)),
+                            },
+                        ),
+                        tp.callout(
+                            "Niche diye gaye button par click karke channel join request submit karein. "
+                            "Admin ke approve karte hi aap channel me add ho jayenge!",
+                            kind="info",
+                        ),
+                    ],
+                    buttons_rows=[tp.buttons(tp.url_btn("🔑 Send Join Request", l.invite_link, style=tp.Style.PRIMARY))],
                 )
+                user_msg_obj = await tp.send(client, uid, req_card)
                 await schedule_delete(client, user_msg_obj, delay=1800)
             except Exception as e:
                 await client.send_message(uid, f"  Error: {e}")

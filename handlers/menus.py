@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -58,7 +58,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 from .economy import process_successful_referral
 
 async def cmd_id(client: Client, message: Message):
@@ -123,28 +123,32 @@ async def cmd_vacancies(client: Client, message: Message):
     vac_app_url = f"{url}?uid={uid}&tab=vacancies"
 
     vacs = DB.get("EXAM_VACANCIES", config.DEFAULT_VACANCIES)
-    txt = (
-        "📢 **2026 Active Government Exam Vacancies & Alerts**\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "⚡ *Live recruitment radar for competitive aspirants:*\n\n"
-    )
-
-    kb = []
+    blocks = [
+        tp.callout("Live recruitment radar for competitive aspirants:", title="2026 Exam Vacancies", kind="info")
+    ]
+    vac_rows = []
+    apply_btns = []
     for idx, v in enumerate(vacs[:5], 1):
-        txt += (
-            f"**{idx}. {v.get('title')}**\n"
-            f"🏛️ *Commission:* `{v.get('org')}`\n"
-            f"👥 *Posts:* `{v.get('total_posts')}`\n"
-            f"📅 *Last Date:* **{v.get('last_date')}**\n"
-            f"🎯 *Exam Date:* `{v.get('exam_date')}`\n\n"
-        )
+        vac_rows.append((
+            f"{idx}. {v.get('org')}",
+            f"{v.get('title')} • Posts: {v.get('total_posts')} • Last: {v.get('last_date')}",
+        ))
         if v.get("apply_link"):
-            kb.append([InlineKeyboardButton(f"🚀 Apply: {v.get('org')}", url=v.get("apply_link"))])
+            apply_btns.append(tp.url_btn(f"🚀 Apply: {v.get('org')}", v.get("apply_link"), style=tp.Style.SUCCESS))
 
-    kb.append([InlineKeyboardButton("📱 Open Full Vacancy Radar (Mini App)", web_app=WebAppInfo(url=vac_app_url))])
-    kb.append([InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")])
+    if vac_rows:
+        blocks.append(tp.kv_table(vac_rows, key_header="Commission", val_header="Details"))
 
-    await message.reply_text(txt, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+    btn_rows = list(tp.button_grid(apply_btns, cols=2)) if apply_btns else []
+    btn_rows.append(tp.buttons(tp.webapp_btn("📱 Open Full Vacancy Radar (Mini App)", vac_app_url, style=tp.Style.PRIMARY)))
+    btn_rows.append(tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)))
+
+    vac_card = tp.card(
+        "📢 2026 Active Govt Exam Vacancies",
+        blocks=blocks,
+        buttons_rows=btn_rows,
+    )
+    await send_card_reply(client, message, vac_card)
 
 
 async def cmd_quiz(client: Client, message: Message):
@@ -152,28 +156,31 @@ async def cmd_quiz(client: Client, message: Message):
     uid = message.from_user.id if message.from_user else message.chat.id
     quiz_app_url = f"{url}?uid={uid}&tab=study"
 
-    kb = [
-        [InlineKeyboardButton("🧠 Launch Multi-Subject Quiz Arena", web_app=WebAppInfo(url=quiz_app_url))],
-        [InlineKeyboardButton("🏆 Top Leaderboard", callback_data="show_leaderboard")],
-        [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-    ]
-
-    txt = (
-        "🧠 **Multi-Subject Exam Practice Quiz Arena**\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "🎯 *Subject Quizzes Available:*\n"
-        "• 🏛️ **Indian Polity** (Articles, Writs, Amendments)\n"
-        "• 📜 **Modern History** (Freedom Struggle & Movements)\n"
-        "• 🌍 **Geography** (Rivers, Passes, National Parks)\n"
-        "• 📈 **Indian Economy** (RBI, Inflation, Budget)\n"
-        "• 📐 **CSAT Math & Aptitude** (Speed Math, Ratios)\n"
-        "• 🧠 **Logical Reasoning** (Coding, Puzzles)\n"
-        "• 🧬 **General Science** (Physics, Bio, Space Tech)\n"
-        "• 📰 **Current Affairs** (High-Yield 2026 Milestones)\n\n"
-        "🎁 **Reward:** Score ≥3 to claim **+1.0 Study Coins** daily!\n\n"
-        "👇 *Tap below to launch the Quiz Arena:* "
+    quiz_card = tp.card(
+        "🧠 Multi-Subject Exam Practice Quiz Arena",
+        subtitle="Daily Challenge • Earn +1.0 Study Coin",
+        blocks=[
+            tp.kv_table(
+                {
+                    "🏛️ Indian Polity": "Articles, Writs, Amendments",
+                    "📜 Modern History": "Freedom Struggle & Movements",
+                    "🌍 Geography": "Rivers, Passes, National Parks",
+                    "📈 Indian Economy": "RBI, Inflation, Budget",
+                    "📐 CSAT & Reasoning": "Speed Math, Ratios, Puzzles",
+                    "🧬 Science & CA": "Physics, Bio, 2026 Milestones",
+                },
+            ),
+            tp.callout("Score >= 3 in daily quiz challenge to claim +1.0 Study Coins!", kind="success"),
+        ],
+        buttons_rows=[
+            tp.buttons(tp.webapp_btn("🧠 Launch Multi-Subject Quiz Arena", quiz_app_url, style=tp.Style.PRIMARY)),
+            tp.buttons(
+                tp.btn("🏆 Top Leaderboard", "show_leaderboard", style=tp.Style.SUCCESS),
+                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+            ),
+        ],
     )
-    await message.reply_text(txt, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+    await send_card_reply(client, message, quiz_card)
 
 
 async def cmd_currentaffairs(client: Client, message: Message):
@@ -182,59 +189,63 @@ async def cmd_currentaffairs(client: Client, message: Message):
     ca_app_url = f"{url}?uid={uid}&tab=study"
 
     ca_list = DB.get("CURRENT_AFFAIRS", config.DEFAULT_CURRENT_AFFAIRS)
-    txt = (
-        "📰 **Daily High-Yield Current Affairs Digest**\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "⚡ *Curated for UPSC, SSC, Railways & State PSCs:*\n\n"
-    )
-
+    blocks = [
+        tp.callout("Curated high-yield capsules for UPSC, SSC, Railways & State PSCs:", title="Daily Digest", kind="info")
+    ]
     for idx, item in enumerate(ca_list[:5], 1):
-        txt += (
-            f"**{idx}. [{item.get('topic')}]**\n"
-            f"📌 *{item.get('title')}*\n"
-            f"_{item.get('snippet')}_\n"
-            f"🗓️ `{item.get('date')}`\n\n"
+        blocks.append(
+            tp.para(
+                tp.bold(f"{idx}. [{item.get('topic')}] {item.get('title')}\n"),
+                tp.italic(f"{item.get('snippet')}\n"),
+                "🗓️ ",
+                tp.code(str(item.get("date"))),
+            )
         )
 
-    kb = [
-        [InlineKeyboardButton("📖 Open Digest & Notes in Mini App", web_app=WebAppInfo(url=ca_app_url))],
-        [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-    ]
-    await message.reply_text(txt, reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.MARKDOWN)
+    ca_card = tp.card(
+        "📰 Daily High-Yield Current Affairs Digest",
+        blocks=blocks,
+        buttons_rows=[
+            tp.buttons(tp.webapp_btn("📖 Open Digest & Notes in Mini App", ca_app_url, style=tp.Style.PRIMARY)),
+            tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+        ],
+    )
+    await send_card_reply(client, message, ca_card)
+
+
+def build_tnc_msg():
+    """Shared strict Terms & Conditions card with bilingual collapsible accordion."""
+    return tp.card(
+        f"⚠️ {tp.small_caps('Strict Warning & Terms')}",
+        blocks=[
+            *tp.accordion(
+                [
+                    (
+                        "🇬🇧 English Terms",
+                        "If you leave the Main Channel or block this bot, you will be INSTANTLY REMOVED from ALL joined groups and channels.",
+                    ),
+                    (
+                        "🇮🇳 Hindi Terms / नियम",
+                        "Agar aapne Main Channel ko chhoda (leave kiya) ya is bot ko block kiya, toh aapko sabhi groups aur channels se TURANT NIKAL diya jayega.",
+                    ),
+                ],
+                open_first=True,
+            ),
+            tp.callout(
+                "Click '✅ I Read & Accept' only if you agree to these terms.",
+                kind="warn",
+            ),
+        ],
+        buttons_rows=[tp.buttons(tp.btn("✅ I Read & Accept", "accept_tnc", style=tp.Style.SUCCESS))],
+    )
 
 
 async def show_tnc_menu(client: Client, message: Message):
-    import richpyro as rp
-    tnc_msg = rp.message(
-        rp.para("⚠️ ", rp.bold("STRICT WARNING & TERMS OF SERVICE")),
-        rp.divider(),
-        rp.para("🇬🇧 ", rp.bold("ENGLISH:")),
-        rp.para("If you leave the Main Channel or block this bot, you will be ", rp.bold("INSTANTLY REMOVED"), " from ALL joined groups and channels."),
-        rp.divider(),
-        rp.para("🇮🇳 ", rp.bold("HINDI:")),
-        rp.para("Agar aapne Main Channel ko chhoda (leave kiya) ya is bot ko block kiya, toh aapko sabhi groups aur channels se ", rp.bold("TURANT NIKAL"), " diya jayega."),
-        rp.divider(),
-        rp.para("✅ ", rp.italic("Click 'I Read & Accept' only if you agree to these terms.")),
-        rp.buttons(rp.btn("✅ I Read & Accept", "accept_tnc", style=rp.Style.SUCCESS))
-    )
-    await rp.send(client, message.chat.id, tnc_msg)
+    await send_card_reply(client, message, build_tnc_msg())
 
 
 async def show_tnc_menu_cb(client: Client, q: CallbackQuery):
-    import richpyro as rp
-    tnc_msg = rp.message(
-        rp.para("⚠️ ", rp.bold("STRICT WARNING & TERMS OF SERVICE")),
-        rp.divider(),
-        rp.para("🇬🇧 ", rp.bold("ENGLISH:")),
-        rp.para("If you leave the Main Channel or block this bot, you will be ", rp.bold("INSTANTLY REMOVED"), " from ALL joined groups and channels."),
-        rp.divider(),
-        rp.para("🇮🇳 ", rp.bold("HINDI:")),
-        rp.para("Agar aapne Main Channel ko chhoda (leave kiya) ya is bot ko block kiya, toh aapko sabhi groups aur channels se ", rp.bold("TURANT NIKAL"), " diya jayega."),
-        rp.divider(),
-        rp.para("✅ ", rp.italic("Click 'I Read & Accept' only if you agree to these terms.")),
-        rp.buttons(rp.btn("✅ I Read & Accept", "accept_tnc", style=rp.Style.SUCCESS))
-    )
-    await rp.edit(client, q.message.chat.id, q.message.id, tnc_msg)
+    await tp.safe_edit(client, q.message.chat.id, q.message.id, build_tnc_msg())
 
 
 def build_home_menu(user_key, user):
@@ -245,17 +256,17 @@ def build_home_menu(user_key, user):
     if pending_batch:
         bname = DB.get("ALL_CHATS", {}).get(int(pending_batch)) or DB.get("ALL_CHATS", {}).get(str(pending_batch)) or "Shared Batch"
         
-        return rp.message(
-            rp.heading("🎉 Invitation Received!"),
-            rp.divider(),
-            rp.para(
-                "📌 ", rp.bold("Invitation Details:\n"),
+        return tp.message(
+            tp.heading("🎉 Invitation Received!"),
+            tp.divider(),
+            tp.para(
+                "📌 ", tp.bold("Invitation Details:\n"),
                 "➤ You have been invited by a friend to join this exclusive batch.\n",
                 "➤ Click below to view details and join instantly."
             ),
-            rp.buttons(
-                rp.btn("🚀 Open Shared Batch", f"open_batch_{pending_batch}", style=rp.Style.SUCCESS),
-                rp.btn("🏠 Main Menu", "clear_pending_batch", style=rp.Style.DANGER)
+            tp.buttons(
+                tp.btn("🚀 Open Shared Batch", f"open_batch_{pending_batch}", style=tp.Style.SUCCESS),
+                tp.btn("🏠 Main Menu", "clear_pending_batch", style=tp.Style.DANGER)
             )
         )
 
@@ -266,100 +277,100 @@ def build_home_menu(user_key, user):
         total_inv = DB["USER_DATA"].get(user_key, {}).get("total_invited", 0)
         pts = DB["USER_DATA"].get(user_key, {}).get("referral_count", 0)
         streak = DB["USER_DATA"].get(user_key, {}).get("streak", 0)
-        return rp.message(
-            rp.heading("👑 Elite VIP Dashboard"),
-            rp.para("Welcome back, ", rp.bold(first_name), "!"),
-            rp.divider(),
-            rp.table(
+        return tp.message(
+            tp.heading("👑 Elite VIP Dashboard"),
+            tp.para("Welcome back, ", tp.bold(first_name), "!"),
+            tp.divider(),
+            tp.table(
                 rows=[
-                    [rp.table_cell("Wallet Balance", is_header=True), rp.table_cell("Total Referrals", is_header=True), rp.table_cell("Daily Streak", is_header=True)],
-                    [rp.table_cell(f"💎 {pts} Coins"), rp.table_cell(f"👥 {total_inv}"), rp.table_cell(f"🔥 {streak} Days")]
+                    [tp.table_cell("Wallet Balance", is_header=True), tp.table_cell("Total Referrals", is_header=True), tp.table_cell("Daily Streak", is_header=True)],
+                    [tp.table_cell(f"💎 {pts} Coins"), tp.table_cell(f"👥 {total_inv}"), tp.table_cell(f"🔥 {streak} Days")]
                 ],
                 bordered=True, striped=True
             ),
-            rp.expandable_quote([
-                rp.bold("📌 VIP Privilege Pointers:\n\n"),
-                rp.bold("• "), "📚 ", rp.bold("My Batches"), " — ", rp.italic("Aapke sabhi VIP aur unlocked batches\n\n"),
-                rp.bold("• "), "🌐 ", rp.bold("All Batches"), " — ", rp.italic("Complete batches & engineering catalog\n\n"),
-                rp.bold("• "), "🔥 ", rp.bold("Daily Streak"), " — ", rp.italic("Roz login karke bonus points claim karein\n\n"),
-                rp.bold("• "), "🏆 ", rp.bold("Leaderboard"), " — ", rp.italic("Top students aur referral champions ranking\n\n"),
-                rp.bold("• "), "💎 ", rp.bold("VIP Materials"), " — ", rp.italic("Exclusive study notes aur lectures\n\n"),
-                rp.bold("• "), "🎁 ", rp.bold("Monthly Bonus"), " — ", rp.italic("Har mahine VIP bonus rewards\n\n"),
-                rp.bold("• "), "🚀 ", rp.bold("Refer & Earn"), " — ", rp.italic("Friends ko invite karein aur free coins earn karein\n\n"),
-                rp.bold("• "), "🎟️ ", rp.bold("Redeem Voucher"), " — ", rp.italic("Promo codes se free coins activate karein\n\n"),
-                rp.bold("• "), "🙋 ", rp.bold("Request Batch"), " — ", rp.italic("Naye batch ki demand direct submit karein\n\n"),
-                rp.bold("• "), "ℹ️ ", rp.bold("My Profile"), " — ", rp.italic("Aapka account, balance aur join history")
+            tp.expandable_quote([
+                tp.bold("📌 VIP Privilege Pointers:\n\n"),
+                tp.bold("• "), "📚 ", tp.bold("My Batches"), " — ", tp.italic("Aapke sabhi VIP aur unlocked batches\n\n"),
+                tp.bold("• "), "🌐 ", tp.bold("All Batches"), " — ", tp.italic("Complete batches & engineering catalog\n\n"),
+                tp.bold("• "), "🔥 ", tp.bold("Daily Streak"), " — ", tp.italic("Roz login karke bonus points claim karein\n\n"),
+                tp.bold("• "), "🏆 ", tp.bold("Leaderboard"), " — ", tp.italic("Top students aur referral champions ranking\n\n"),
+                tp.bold("• "), "💎 ", tp.bold("VIP Materials"), " — ", tp.italic("Exclusive study notes aur lectures\n\n"),
+                tp.bold("• "), "🎁 ", tp.bold("Monthly Bonus"), " — ", tp.italic("Har mahine VIP bonus rewards\n\n"),
+                tp.bold("• "), "🚀 ", tp.bold("Refer & Earn"), " — ", tp.italic("Friends ko invite karein aur free coins earn karein\n\n"),
+                tp.bold("• "), "🎟️ ", tp.bold("Redeem Voucher"), " — ", tp.italic("Promo codes se free coins activate karein\n\n"),
+                tp.bold("• "), "🙋 ", tp.bold("Request Batch"), " — ", tp.italic("Naye batch ki demand direct submit karein\n\n"),
+                tp.bold("• "), "ℹ️ ", tp.bold("My Profile"), " — ", tp.italic("Aapka account, balance aur join history")
             ]),
-            rp.buttons(
-                rp.btn("👑 My Batches", "my_batches_0", style=rp.Style.SUCCESS),
-                rp.btn("🌟 All Batches", "all_batches_0", style=rp.Style.DEFAULT)
+            tp.buttons(
+                tp.btn("👑 My Batches", "my_batches_0", style=tp.Style.SUCCESS),
+                tp.btn("🌟 All Batches", "all_batches_0", style=tp.Style.DEFAULT)
             ),
-            rp.buttons(
-                rp.btn("🎁 Mega Giveaway", "menu_giveaway", style=rp.Style.SUCCESS),
-                rp.btn("🗳️ Batch Demands", "menu_batch_demands", style=rp.Style.PRIMARY)
+            tp.buttons(
+                tp.btn("🎁 Mega Giveaway", "menu_giveaway", style=tp.Style.SUCCESS),
+                tp.btn("🗳️ Batch Demands", "menu_batch_demands", style=tp.Style.PRIMARY)
             ),
-            rp.buttons(
-                rp.btn("🔥 Daily Streak", "claim_daily_streak", style=rp.Style.SUCCESS),
-                rp.btn("🚀 Refer & Earn", "menu_refer", style=rp.Style.SUCCESS)
+            tp.buttons(
+                tp.btn("🔥 Daily Streak", "claim_daily_streak", style=tp.Style.SUCCESS),
+                tp.btn("🚀 Refer & Earn", "menu_refer", style=tp.Style.SUCCESS)
             ),
-            rp.buttons(
-                rp.btn("🏆 Leaderboard", "show_leaderboard", style=rp.Style.DEFAULT),
-                rp.btn("🎟️ Redeem Code", "redeem_voucher_btn", style=rp.Style.DEFAULT)
+            tp.buttons(
+                tp.btn("🏆 Leaderboard", "show_leaderboard", style=tp.Style.DEFAULT),
+                tp.btn("🎟️ Redeem Code", "redeem_voucher_btn", style=tp.Style.DEFAULT)
             ),
-            rp.buttons(
-                rp.btn("💎 VIP Materials", "vip_materials", style=rp.Style.DEFAULT),
-                rp.btn("🎁 Monthly Bonus", "vip_monthly_bonus", style=rp.Style.DEFAULT)
+            tp.buttons(
+                tp.btn("💎 VIP Materials", "vip_materials", style=tp.Style.DEFAULT),
+                tp.btn("🎁 Monthly Bonus", "vip_monthly_bonus", style=tp.Style.DEFAULT)
             ),
-            rp.buttons(
-                rp.btn("🙋 Request Batch", "req_batch_btn", style=rp.Style.DEFAULT),
-                rp.btn("🤖 Test Bot", "test_bot", style=rp.Style.DEFAULT)
+            tp.buttons(
+                tp.btn("🙋 Request Batch", "req_batch_btn", style=tp.Style.DEFAULT),
+                tp.btn("🤖 Test Bot", "test_bot", style=tp.Style.DEFAULT)
             ),
-            rp.buttons(
-                rp.btn("ℹ️ My Profile", "my_info", style=rp.Style.DEFAULT),
-                rp.url_btn("📢 Updates", BATCH_UPDATE_CHANNEL_LINK, style=rp.Style.LINK)
+            tp.buttons(
+                tp.btn("ℹ️ My Profile", "my_info", style=tp.Style.DEFAULT),
+                tp.url_btn("📢 Updates", BATCH_UPDATE_CHANNEL_LINK, style=tp.Style.PRIMARY)
             )
         )
     else:
         streak = DB["USER_DATA"].get(user_key, {}).get("streak", 0)
-        return rp.message(
-            rp.heading("🌟 Premium Study Hub"),
-            rp.para("Welcome, ", rp.bold(first_name), "! Niche diye gaye options se apna section chunein:"),
-            rp.divider(),
-            rp.expandable_quote([
-                rp.bold("📌 Quick Feature Pointers:\n\n"),
-                rp.bold("• "), "📚 ", rp.bold("My Batches"), " — ", rp.italic("Aapke unlocked aur enrolled study courses\n\n"),
-                rp.bold("• "), "🌐 ", rp.bold("All Batches"), " — ", rp.italic("Complete batches & engineering catalog\n\n"),
-                rp.bold("• "), "🔥 ", rp.bold("Daily Streak"), " — ", rp.italic("Rozana login karke free coins claim karein\n\n"),
-                rp.bold("• "), "🏆 ", rp.bold("Leaderboard"), " — ", rp.italic("Top students & referral rank dekhein\n\n"),
-                rp.bold("• "), "🎁 ", rp.bold("Refer & Earn"), " — ", rp.italic("Dosto ko invite karein aur free courses payein\n\n"),
-                rp.bold("• "), "🎟️ ", rp.bold("Redeem Voucher"), " — ", rp.italic("Promo codes se free coins activate karein\n\n"),
-                rp.bold("• "), "🙋 ", rp.bold("Request Batch"), " — ", rp.italic("Apne manpasand batch ki request dalein\n\n"),
-                rp.bold("• "), "🤖 ", rp.bold("Test Bot"), " — ", rp.italic("Practice test series solve karein\n\n"),
-                rp.bold("• "), "ℹ️ ", rp.bold("Profile"), " — ", rp.italic("Wallet balance, streak & account details")
+        return tp.message(
+            tp.heading("🌟 Premium Study Hub"),
+            tp.para("Welcome, ", tp.bold(first_name), "! Niche diye gaye options se apna section chunein:"),
+            tp.divider(),
+            tp.expandable_quote([
+                tp.bold("📌 Quick Feature Pointers:\n\n"),
+                tp.bold("• "), "📚 ", tp.bold("My Batches"), " — ", tp.italic("Aapke unlocked aur enrolled study courses\n\n"),
+                tp.bold("• "), "🌐 ", tp.bold("All Batches"), " — ", tp.italic("Complete batches & engineering catalog\n\n"),
+                tp.bold("• "), "🔥 ", tp.bold("Daily Streak"), " — ", tp.italic("Rozana login karke free coins claim karein\n\n"),
+                tp.bold("• "), "🏆 ", tp.bold("Leaderboard"), " — ", tp.italic("Top students & referral rank dekhein\n\n"),
+                tp.bold("• "), "🎁 ", tp.bold("Refer & Earn"), " — ", tp.italic("Dosto ko invite karein aur free courses payein\n\n"),
+                tp.bold("• "), "🎟️ ", tp.bold("Redeem Voucher"), " — ", tp.italic("Promo codes se free coins activate karein\n\n"),
+                tp.bold("• "), "🙋 ", tp.bold("Request Batch"), " — ", tp.italic("Apne manpasand batch ki request dalein\n\n"),
+                tp.bold("• "), "🤖 ", tp.bold("Test Bot"), " — ", tp.italic("Practice test series solve karein\n\n"),
+                tp.bold("• "), "ℹ️ ", tp.bold("Profile"), " — ", tp.italic("Wallet balance, streak & account details")
             ]),
-            rp.buttons(
-                rp.btn("📚 My Batches", "my_batches_0", style=rp.Style.SUCCESS),
-                rp.btn("🌐 All Batches", "all_batches_0", style=rp.Style.DEFAULT)
+            tp.buttons(
+                tp.btn("📚 My Batches", "my_batches_0", style=tp.Style.SUCCESS),
+                tp.btn("🌐 All Batches", "all_batches_0", style=tp.Style.DEFAULT)
             ),
-            rp.buttons(
-                rp.btn("🎁 Mega Giveaway", "menu_giveaway", style=rp.Style.SUCCESS),
-                rp.btn("🗳️ Batch Demands", "menu_batch_demands", style=rp.Style.PRIMARY)
+            tp.buttons(
+                tp.btn("🎁 Mega Giveaway", "menu_giveaway", style=tp.Style.SUCCESS),
+                tp.btn("🗳️ Batch Demands", "menu_batch_demands", style=tp.Style.PRIMARY)
             ),
-            rp.buttons(
-                rp.btn("🔥 Daily Streak", "claim_daily_streak", style=rp.Style.SUCCESS),
-                rp.btn("🎁 Refer & Earn", "menu_refer", style=rp.Style.SUCCESS)
+            tp.buttons(
+                tp.btn("🔥 Daily Streak", "claim_daily_streak", style=tp.Style.SUCCESS),
+                tp.btn("🎁 Refer & Earn", "menu_refer", style=tp.Style.SUCCESS)
             ),
-            rp.buttons(
-                rp.btn("🏆 Leaderboard", "show_leaderboard", style=rp.Style.DEFAULT),
-                rp.btn("🎟️ Redeem Code", "redeem_voucher_btn", style=rp.Style.DEFAULT)
+            tp.buttons(
+                tp.btn("🏆 Leaderboard", "show_leaderboard", style=tp.Style.DEFAULT),
+                tp.btn("🎟️ Redeem Code", "redeem_voucher_btn", style=tp.Style.DEFAULT)
             ),
-            rp.buttons(
-                rp.btn("🙋 Request Batch", "req_batch_btn", style=rp.Style.DEFAULT),
-                rp.btn("🤖 Test Bot", "test_bot", style=rp.Style.DEFAULT)
+            tp.buttons(
+                tp.btn("🙋 Request Batch", "req_batch_btn", style=tp.Style.DEFAULT),
+                tp.btn("🤖 Test Bot", "test_bot", style=tp.Style.DEFAULT)
             ),
-            rp.buttons(
-                rp.btn("ℹ️ My Profile", "my_info", style=rp.Style.DEFAULT),
-                rp.url_btn("📢 Updates", BATCH_UPDATE_CHANNEL_LINK, style=rp.Style.LINK)
+            tp.buttons(
+                tp.btn("ℹ️ My Profile", "my_info", style=tp.Style.DEFAULT),
+                tp.url_btn("📢 Updates", BATCH_UPDATE_CHANNEL_LINK, style=tp.Style.PRIMARY)
             )
         )
 
@@ -367,13 +378,13 @@ def build_home_menu(user_key, user):
 async def show_user_menu(client: Client, message: Message):
     user_key = message.from_user.id if message.from_user.id in DB["USER_DATA"] else str(message.from_user.id)
     msg = build_home_menu(user_key, message.from_user)
-    await rp.send(client, message.chat.id, msg)
+    await tp.send(client, message.chat.id, msg)
 
 
 async def show_user_menu_cb(client: Client, q: CallbackQuery):
     user_key = q.from_user.id if q.from_user.id in DB["USER_DATA"] else str(q.from_user.id)
     msg = build_home_menu(user_key, q.from_user)
-    await rp.edit(client, q.message.chat.id, q.message.id, msg)
+    await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
 
 def build_security_panel_msg():
@@ -384,233 +395,236 @@ def build_security_panel_msg():
     maint_mode = DB.get('MAINTENANCE_MODE', False)
     tester_count = len(DB.get("TESTER_IDS", []))
 
-    lockdown_btn = rp.btn(
+    lockdown_btn = tp.btn(
         f"🔐 Lockdown: {'🔴 ON' if not new_users else '🟢 OFF'}",
         "toggle_lockdown",
-        style=rp.Style.DANGER if not new_users else rp.Style.SUCCESS
+        style=tp.Style.DANGER if not new_users else tp.Style.SUCCESS
     )
-    free_btn = rp.btn(
+    free_btn = tp.btn(
         f"🆓 Free: {'🔴 LOCK' if free_locked else '🟢 OPEN'}",
         "toggle_free",
-        style=rp.Style.DANGER if free_locked else rp.Style.SUCCESS
+        style=tp.Style.DANGER if free_locked else tp.Style.SUCCESS
     )
-    paid_btn = rp.btn(
+    paid_btn = tp.btn(
         f"💰 Paid: {'🔴 LOCK' if paid_locked else '🟢 OPEN'}",
         "toggle_paid",
-        style=rp.Style.DANGER if paid_locked else rp.Style.SUCCESS
+        style=tp.Style.DANGER if paid_locked else tp.Style.SUCCESS
     )
-    testbot_btn = rp.btn(
+    testbot_btn = tp.btn(
         f"🤖 Test Bot: {'🔴 LOCK' if testbot_locked else '🟢 OPEN'}",
         "toggle_testbot",
-        style=rp.Style.DANGER if testbot_locked else rp.Style.SUCCESS
+        style=tp.Style.DANGER if testbot_locked else tp.Style.SUCCESS
     )
-    maint_btn = rp.btn(
+    maint_btn = tp.btn(
         f"🛠️ Maint: {'🔴 ON' if maint_mode else '🟢 OFF'}",
         "toggle_maintenance",
-        style=rp.Style.DANGER if maint_mode else rp.Style.SUCCESS
+        style=tp.Style.DANGER if maint_mode else tp.Style.SUCCESS
     )
-    testers_btn = rp.btn(
+    testers_btn = tp.btn(
         f"🧪 Test Users ({tester_count})",
         "sec_testers",
-        style=rp.Style.PRIMARY
+        style=tp.Style.PRIMARY
     )
 
-    return rp.message(
-        rp.heading("🔒 Security & Access Control"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Security Controls Pointers:\n\n"),
-            rp.bold("• "), "🔒 ", rp.bold("Lockdown"), " — ", rp.italic("Naye users ko bot me aane se rokein ya allow karein\n\n"),
-            rp.bold("• "), "🆓 ", rp.bold("Free Batches"), " — ", rp.italic("Free batches section ko instant lock/unlock karein\n\n"),
-            rp.bold("• "), "💰 ", rp.bold("Paid Batches"), " — ", rp.italic("Paid courses catalog ko lock/unlock karein\n\n"),
-            rp.bold("• "), "🤖 ", rp.bold("Test Bot"), " — ", rp.italic("Practice test bot access toggle karein\n\n"),
-            rp.bold("• "), "🛠️ ", rp.bold("Maintenance"), " — ", rp.italic("ON karne par sabhi regular users ko har button, command & text par 'Under Maintenance' pop-up aayega\n\n"),
-            rp.bold("• "), "🧪 ", rp.bold("Test Users"), " — ", rp.italic("Maintenance Mode me sirf Authorized Test Users & Staff freely bot aur WebApp use kar sakte hain")
+    return tp.message(
+        tp.heading("🔒 Security & Access Control"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 Security Controls Pointers:\n\n"),
+            tp.bold("• "), "🔒 ", tp.bold("Lockdown"), " — ", tp.italic("Naye users ko bot me aane se rokein ya allow karein\n\n"),
+            tp.bold("• "), "🆓 ", tp.bold("Free Batches"), " — ", tp.italic("Free batches section ko instant lock/unlock karein\n\n"),
+            tp.bold("• "), "💰 ", tp.bold("Paid Batches"), " — ", tp.italic("Paid courses catalog ko lock/unlock karein\n\n"),
+            tp.bold("• "), "🤖 ", tp.bold("Test Bot"), " — ", tp.italic("Practice test bot access toggle karein\n\n"),
+            tp.bold("• "), "🛠️ ", tp.bold("Maintenance"), " — ", tp.italic("ON karne par sabhi regular users ko har button, command & text par 'Under Maintenance' pop-up aayega\n\n"),
+            tp.bold("• "), "🧪 ", tp.bold("Test Users"), " — ", tp.italic("Maintenance Mode me sirf Authorized Test Users & Staff freely bot aur WebApp use kar sakte hain")
         ]),
-        rp.buttons(lockdown_btn, free_btn),
-        rp.buttons(paid_btn, testbot_btn),
-        rp.buttons(maint_btn, testers_btn),
-        rp.buttons(rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DANGER))
+        tp.buttons(lockdown_btn, free_btn),
+        tp.buttons(paid_btn, testbot_btn),
+        tp.buttons(maint_btn, testers_btn),
+        tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))
     )
 
 
 def build_database_panel_msg():
-    return rp.message(
-        rp.heading("💾 Database Management Tools"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Database Tools Pointers:\n\n"),
-            rp.bold("• "), "📥 ", rp.bold("Download Backup"), " — ", rp.italic("Bot database ka poora JSON backup download karein\n\n"),
-            rp.bold("• "), "🔄 ", rp.bold("Run Sync"), " — ", rp.italic("Storage aur MongoDB database sync karein\n\n"),
-            rp.bold("• "), "👥 ", rp.bold("All Users List"), " — ", rp.italic("Sabhi registered users ki list export karein\n\n"),
-            rp.bold("• "), "🔍 ", rp.bold("Specific User Data"), " — ", rp.italic("User ID ya username se complete details dekhein\n\n"),
-            rp.bold("• "), "🎟️ ", rp.bold("Generate Redeem Code"), " — ", rp.italic("Referral coins/points ke naye promo voucher banayein\n\n"),
-            rp.bold("• "), "📋 ", rp.bold("Active Vouchers"), " — ", rp.italic("Sabhi active redeem codes ki list dekhein\n\n"),
-            rp.bold("• "), "🎁 ", rp.bold("Gift Coin"), " — ", rp.italic("User ke wallet me free coins credit karein\n\n"),
-            rp.bold("• "), "🚫 ", rp.bold("Ban / Unban"), " — ", rp.italic("User access control manage karein\n\n"),
-            rp.bold("• "), "🧪 ", rp.bold("Authorized Testers"), " — ", rp.italic("Bot & WebApp Maintenance Mode bypass ke liye Test User IDs manage karein\n\n"),
-            rp.bold("• "), "📋 ", rp.bold("Request Batches"), " — ", rp.italic("User-requested batches ki complete checklist aur interactive status dekhein\n\n"),
-            rp.bold("• "), "🗂️ ", rp.bold("Topic Arrangement"), " — ", rp.italic("Source channel se files caption ke Topic tag ke hisab se destination supergroup ke topics me auto-sort karein\n\n"),
-            rp.bold("• "), "☢️ ", rp.bold("Hard Delete User"), " — ", rp.italic("User ka saara record database se delete karein")
+    return tp.message(
+        tp.heading("💾 Database Management Tools"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 Database Tools Pointers:\n\n"),
+            tp.bold("• "), "📥 ", tp.bold("Download Backup"), " — ", tp.italic("Bot database ka poora JSON backup download karein\n\n"),
+            tp.bold("• "), "🔄 ", tp.bold("Run Sync"), " — ", tp.italic("Storage aur MongoDB database sync karein\n\n"),
+            tp.bold("• "), "👥 ", tp.bold("All Users List"), " — ", tp.italic("Sabhi registered users ki list export karein\n\n"),
+            tp.bold("• "), "🔍 ", tp.bold("Specific User Data"), " — ", tp.italic("User ID ya username se complete details dekhein\n\n"),
+            tp.bold("• "), "🎟️ ", tp.bold("Generate Redeem Code"), " — ", tp.italic("Referral coins/points ke naye promo voucher banayein\n\n"),
+            tp.bold("• "), "📋 ", tp.bold("Active Vouchers"), " — ", tp.italic("Sabhi active redeem codes ki list dekhein\n\n"),
+            tp.bold("• "), "🎁 ", tp.bold("Gift Coin"), " — ", tp.italic("User ke wallet me free coins credit karein\n\n"),
+            tp.bold("• "), "🚫 ", tp.bold("Ban / Unban"), " — ", tp.italic("User access control manage karein\n\n"),
+            tp.bold("• "), "🧪 ", tp.bold("Authorized Testers"), " — ", tp.italic("Bot & WebApp Maintenance Mode bypass ke liye Test User IDs manage karein\n\n"),
+            tp.bold("• "), "📋 ", tp.bold("Request Batches"), " — ", tp.italic("User-requested batches ki complete checklist aur interactive status dekhein\n\n"),
+            tp.bold("• "), "🗂️ ", tp.bold("Topic Arrangement"), " — ", tp.italic("Source channel se files caption ke Topic tag ke hisab se destination supergroup ke topics me auto-sort karein\n\n"),
+            tp.bold("• "), "☢️ ", tp.bold("Hard Delete User"), " — ", tp.italic("User ka saara record database se delete karein")
         ]),
-        rp.buttons(
-            rp.btn("📥 Download Backup", "act_backup", style=rp.Style.DEFAULT),
-            rp.btn("🔄 Run Sync", "act_sync", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("📥 Download Backup", "act_backup", style=tp.Style.DEFAULT),
+            tp.btn("🔄 Run Sync", "act_sync", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("👥 All Users List", "act_allusers", style=rp.Style.DEFAULT),
-            rp.btn("🔍 User Lookup", "input_userlookup", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("👥 All Users List", "act_allusers", style=tp.Style.DEFAULT),
+            tp.btn("🔍 User Lookup", "input_userlookup", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("🎟️ Gen Voucher", "input_genvoucher", style=rp.Style.DEFAULT),
-            rp.btn("📋 Active Vouchers", "act_vouchers", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("🎟️ Gen Voucher", "input_genvoucher", style=tp.Style.DEFAULT),
+            tp.btn("📋 Active Vouchers", "act_vouchers", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("🎁 Gift Coin", "giftcoin_start", style=rp.Style.DEFAULT),
-            rp.btn("☢️ Hard Delete", "input_deluser", style=rp.Style.DANGER)
+        tp.buttons(
+            tp.btn("🎁 Gift Coin", "giftcoin_start", style=tp.Style.DEFAULT),
+            tp.btn("☢️ Hard Delete", "input_deluser", style=tp.Style.DANGER)
         ),
-        rp.buttons(
-            rp.btn("🚫 Ban User", "input_ban", style=rp.Style.DANGER),
-            rp.btn("✅ Unban User", "input_unban", style=rp.Style.SUCCESS)
+        tp.buttons(
+            tp.btn("🚫 Ban User", "input_ban", style=tp.Style.DANGER),
+            tp.btn("✅ Unban User", "input_unban", style=tp.Style.SUCCESS)
         ),
-        rp.buttons(
-            rp.btn("🧪 Manage Testers", "dash_testers", style=rp.Style.PRIMARY),
-            rp.btn("📋 Request Batches", "view_batch_requests", style=rp.Style.SUCCESS)
+        tp.buttons(
+            tp.btn("🧪 Manage Testers", "dash_testers", style=tp.Style.PRIMARY),
+            tp.btn("📋 Request Batches", "view_batch_requests", style=tp.Style.SUCCESS)
         ),
-        rp.buttons(
-            rp.btn("🗂️ Topic Arrangement", "start_topic_arranger", style=rp.Style.SUCCESS),
-            rp.btn("🎁 Manage Giveaway", "dash_giveaway", style=rp.Style.PRIMARY)
+        tp.buttons(
+            tp.btn("🗂️ Topic Arrangement", "start_topic_arranger", style=tp.Style.SUCCESS),
+            tp.btn("🎁 Manage Giveaway", "dash_giveaway", style=tp.Style.PRIMARY)
         ),
-        rp.buttons(rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DANGER))
+        tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))
     )
 
 
 def build_testers_panel_msg(back_cb="dash_db"):
     testers = DB.get("TESTER_IDS", [])
     user_db = DB.get("USER_DATA", {})
-    if testers:
-        lines = []
-        for t_uid in testers:
-            u_rec = user_db.get(t_uid) or user_db.get(str(t_uid)) or {}
-            u_name = u_rec.get("name")
-            if u_name:
-                lines.append(f"• `{t_uid}` ({u_name})")
-            else:
-                lines.append(f"• `{t_uid}`")
-        t_list = "\n".join(lines)
-    else:
-        t_list = "*(Abhi koi authorized test user add nahi hai)*"
     back_label = "🔙 Back to Security" if back_cb == "dash_locks" else "🔙 Back to Database Tools"
-    maint_status = "🔴 ACTIVE" if DB.get("MAINTENANCE_MODE", False) else "🟢 OFF"
-    return rp.message(
-        rp.heading("🧪 Authorized Test Users"),
-        rp.para("Maintenance Mode: ", rp.bold(maint_status)),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Test Users Info:\n\n"),
-            "In sabhi **Test Users** ko **Telegram Bot (har command, button & text)** aur **WebApp** me **Maintenance Mode ON** hone par bhi 100% freely use karne ki full permission milti hai!\n\n",
-            rp.bold(f"📋 Total Active Test Users ({len(testers)}):\n"),
-            t_list,
-            "\n\n",
-            rp.italic("Neeche buttons se User ID ya @username ke zariye Test User add/remove karein:")
-        ]),
-        rp.buttons(
-            rp.btn("➕ Add Test User", "input_addtester", style=rp.Style.SUCCESS),
-            rp.btn("🗑️ Remove Test User", "input_deltester", style=rp.Style.DANGER)
+    is_maint = DB.get("MAINTENANCE_MODE", False)
+
+    blocks = [
+        tp.kv_table(
+            {
+                "Maintenance Mode": tp.badge("ACTIVE", "danger") if is_maint else tp.badge("OFF", "live"),
+                "Authorized Testers": str(len(testers)),
+            },
         ),
-        rp.buttons(rp.btn(back_label, back_cb, style=rp.Style.DANGER))
+        tp.callout(
+            "In sabhi Test Users ko Maintenance Mode ON hone par bhi Telegram Bot aur WebApp freely use karne ki full permission milti hai.",
+            kind="info",
+        ),
+    ]
+    if testers:
+        t_rows = []
+        for t_uid in testers[:15]:
+            u_rec = user_db.get(t_uid) or user_db.get(str(t_uid)) or {}
+            t_rows.append((str(t_uid), u_rec.get("name") or "Authorized User"))
+        blocks.append(tp.kv_table(t_rows, key_header="User ID", val_header="Name", code_values=True))
+    else:
+        blocks.append(tp.callout("Abhi koi authorized test user add nahi hai. User ID ya @username se add karein.", kind="warn"))
+
+    return tp.card(
+        "🧪 Authorized Test Users",
+        blocks=blocks,
+        buttons_rows=[
+            tp.buttons(
+                tp.btn("➕ Add Test User", "input_addtester", style=tp.Style.SUCCESS),
+                tp.btn("🗑️ Remove Test User", "input_deltester", style=tp.Style.DANGER),
+            ),
+            tp.buttons(tp.btn(back_label, back_cb, style=tp.Style.DANGER)),
+        ],
     )
 
 
 def build_batches_panel_msg(back_cb="dash_home"):
     back_text = "🔙 Back to Admin Panel" if back_cb == "goto_admin_panel" else "🔙 Back to Terminal"
-    return rp.message(
-        rp.heading("📦 Batches Management"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Batches Tools Pointers:\n\n"),
-            rp.bold("• "), "➕ ", rp.bold("Add Batch"), " — ", rp.italic("Naya Free/Paid/Special batch link add karein\n\n"),
-            rp.bold("• "), "🗑️ ", rp.bold("Delete Batch"), " — ", rp.italic("Existing batch catalog se remove karein\n\n"),
-            rp.bold("• "), "📁 ", rp.bold("Categories"), " — ", rp.italic("Nayi category banayein ya remove karein\n\n"),
-            rp.bold("• "), "🏷️ ", rp.bold("Set Category"), " — ", rp.italic("Batches ko unki specific category me assign karein\n\n"),
-            rp.bold("• "), "🧹 ", rp.bold("Empty Batch"), " — ", rp.italic("Batch se un-approved users ko mass-kick karein\n\n"),
-            rp.bold("• "), "📢 ", rp.bold("Post Update"), " — ", rp.italic("Batch channel me latest update notice post karein\n\n"),
-            rp.bold("• "), "🚀 ", rp.bold("Super Forwarder"), " — ", rp.italic("Messages & lectures channel se auto copy karein\n\n"),
-            rp.bold("• "), "🛡️ ", rp.bold("Clean Unverified"), " — ", rp.italic("Non-members ko batch se remove karein\n\n"),
-            rp.bold("• "), "📝 ", rp.bold("Caption Changer"), " — ", rp.italic("Files ke captions automatically edit karein\n\n"),
-            rp.bold("• "), "📊 ", rp.bold("Batch Stats"), " — ", rp.italic("Kisi batch ke total members aur active users dekhein")
+    return tp.message(
+        tp.heading("📦 Batches Management"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 Batches Tools Pointers:\n\n"),
+            tp.bold("• "), "➕ ", tp.bold("Add Batch"), " — ", tp.italic("Naya Free/Paid/Special batch link add karein\n\n"),
+            tp.bold("• "), "🗑️ ", tp.bold("Delete Batch"), " — ", tp.italic("Existing batch catalog se remove karein\n\n"),
+            tp.bold("• "), "📁 ", tp.bold("Categories"), " — ", tp.italic("Nayi category banayein ya remove karein\n\n"),
+            tp.bold("• "), "🏷️ ", tp.bold("Set Category"), " — ", tp.italic("Batches ko unki specific category me assign karein\n\n"),
+            tp.bold("• "), "🧹 ", tp.bold("Empty Batch"), " — ", tp.italic("Batch se un-approved users ko mass-kick karein\n\n"),
+            tp.bold("• "), "📢 ", tp.bold("Post Update"), " — ", tp.italic("Batch channel me latest update notice post karein\n\n"),
+            tp.bold("• "), "🚀 ", tp.bold("Super Forwarder"), " — ", tp.italic("Messages & lectures channel se auto copy karein\n\n"),
+            tp.bold("• "), "🛡️ ", tp.bold("Clean Unverified"), " — ", tp.italic("Non-members ko batch se remove karein\n\n"),
+            tp.bold("• "), "📝 ", tp.bold("Caption Changer"), " — ", tp.italic("Files ke captions automatically edit karein\n\n"),
+            tp.bold("• "), "📊 ", tp.bold("Batch Stats"), " — ", tp.italic("Kisi batch ke total members aur active users dekhein")
         ]),
-        rp.buttons(
-            rp.btn("➕ Add Batch", "act_addbatch", style=rp.Style.SUCCESS),
-            rp.btn("🗑️ Delete Batch", "input_delbatch", style=rp.Style.DANGER)
+        tp.buttons(
+            tp.btn("➕ Add Batch", "act_addbatch", style=tp.Style.SUCCESS),
+            tp.btn("🗑️ Delete Batch", "input_delbatch", style=tp.Style.DANGER)
         ),
-        rp.buttons(
-            rp.btn("📁➕ Add Category", "input_addcat", style=rp.Style.DEFAULT),
-            rp.btn("📁🗑️ Del Category", "act_delcat", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("📁➕ Add Category", "input_addcat", style=tp.Style.DEFAULT),
+            tp.btn("📁🗑️ Del Category", "act_delcat", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("🏷️ Set Category", "input_setcat", style=rp.Style.DEFAULT),
-            rp.btn("🧹 Empty Batch", "input_emptybatch", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("🏷️ Set Category", "input_setcat", style=tp.Style.DEFAULT),
+            tp.btn("🧹 Empty Batch", "input_emptybatch", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("📢 Post Update", "input_updatepost", style=rp.Style.DEFAULT),
-            rp.btn("🚀 Super Forwarder", "input_superfwd", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("📢 Post Update", "input_updatepost", style=tp.Style.DEFAULT),
+            tp.btn("🚀 Super Forwarder", "input_superfwd", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("🛡️ Clean Unverified", "input_cleanbatch", style=rp.Style.DEFAULT),
-            rp.btn("📝 Caption Changer", "input_advcap", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("🛡️ Clean Unverified", "input_cleanbatch", style=tp.Style.DEFAULT),
+            tp.btn("📝 Caption Changer", "input_advcap", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("📊 Batch Stats", "act_batchstats", style=rp.Style.DEFAULT),
-            rp.btn("📋 Demands Checklist", "view_batch_requests", style=rp.Style.SUCCESS)
+        tp.buttons(
+            tp.btn("📊 Batch Stats", "act_batchstats", style=tp.Style.DEFAULT),
+            tp.btn("📋 Demands Checklist", "view_batch_requests", style=tp.Style.SUCCESS)
         ),
-        rp.buttons(rp.btn(back_text, back_cb, style=rp.Style.DANGER))
+        tp.buttons(tp.btn(back_text, back_cb, style=tp.Style.DANGER))
     )
 
 
 def build_staff_panel_msg(back_cb="dash_home"):
     back_text = "🔙 Back to Admin Panel" if back_cb == "goto_admin_panel" else "🔙 Back to Terminal"
-    return rp.message(
-        rp.heading("🧑‍💼 Staff & Admin Management"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Staff Tools Pointers:\n\n"),
-            rp.bold("• "), "➕ ", rp.bold("Add Admin"), " — ", rp.italic("Kisi user ko bot me Admin rights grant karein\n\n"),
-            rp.bold("• "), "➖ ", rp.bold("Remove Admin"), " — ", rp.italic("Kisi user se Admin permissions revoke karein\n\n"),
-            rp.bold("• "), "📋 ", rp.bold("Admin List"), " — ", rp.italic("Current active admins aur unki IDs ki list dekhein")
+    return tp.message(
+        tp.heading("🧑‍💼 Staff & Admin Management"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 Staff Tools Pointers:\n\n"),
+            tp.bold("• "), "➕ ", tp.bold("Add Admin"), " — ", tp.italic("Kisi user ko bot me Admin rights grant karein\n\n"),
+            tp.bold("• "), "➖ ", tp.bold("Remove Admin"), " — ", tp.italic("Kisi user se Admin permissions revoke karein\n\n"),
+            tp.bold("• "), "📋 ", tp.bold("Admin List"), " — ", tp.italic("Current active admins aur unki IDs ki list dekhein")
         ]),
-        rp.buttons(
-            rp.btn("➕ Add Admin", "input_addadmin", style=rp.Style.SUCCESS),
-            rp.btn("➖ Remove Admin", "input_deladmin", style=rp.Style.DANGER)
+        tp.buttons(
+            tp.btn("➕ Add Admin", "input_addadmin", style=tp.Style.SUCCESS),
+            tp.btn("➖ Remove Admin", "input_deladmin", style=tp.Style.DANGER)
         ),
-        rp.buttons(
-            rp.btn("📋 Admin List", "act_adminlist", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("📋 Admin List", "act_adminlist", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(rp.btn(back_text, back_cb, style=rp.Style.DANGER))
+        tp.buttons(tp.btn(back_text, back_cb, style=tp.Style.DANGER))
     )
 
 
 def build_comms_panel_msg(back_cb="dash_home"):
     back_text = "🔙 Back to Admin Panel" if back_cb == "goto_admin_panel" else "🔙 Back to Terminal"
-    return rp.message(
-        rp.heading("📢 Communications & Messaging"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Communications Pointers:\n\n"),
-            rp.bold("• "), "📢 ", rp.bold("Broadcast"), " — ", rp.italic("Bot ke sabhi users ko mass message/media bhejein\n\n"),
-            rp.bold("• "), "📝 ", rp.bold("Post Message"), " — ", rp.italic("Kisi specific channel ya group me message bhejein\n\n"),
-            rp.bold("• "), "🤖 ", rp.bold("Set Test Bot"), " — ", rp.italic("Practice Test bot ka direct link configure karein\n\n"),
-            rp.bold("• "), "👋 ", rp.bold("Set Welcome"), " — ", rp.italic("Kisi batch channel ke liye custom welcome message set karein")
+    return tp.message(
+        tp.heading("📢 Communications & Messaging"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 Communications Pointers:\n\n"),
+            tp.bold("• "), "📢 ", tp.bold("Broadcast"), " — ", tp.italic("Bot ke sabhi users ko mass message/media bhejein\n\n"),
+            tp.bold("• "), "📝 ", tp.bold("Post Message"), " — ", tp.italic("Kisi specific channel ya group me message bhejein\n\n"),
+            tp.bold("• "), "🤖 ", tp.bold("Set Test Bot"), " — ", tp.italic("Practice Test bot ka direct link configure karein\n\n"),
+            tp.bold("• "), "👋 ", tp.bold("Set Welcome"), " — ", tp.italic("Kisi batch channel ke liye custom welcome message set karein")
         ]),
-        rp.buttons(
-            rp.btn("📢 Broadcast to All", "act_broadcast", style=rp.Style.DEFAULT),
-            rp.btn("📝 Post Message", "act_post", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("📢 Broadcast to All", "act_broadcast", style=tp.Style.DEFAULT),
+            tp.btn("📝 Post Message", "act_post", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("🤖 Set Test Bot Link", "input_settestbot", style=rp.Style.DEFAULT),
-            rp.btn("👋 Set Welcome Msg", "input_setwelcome", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("🤖 Set Test Bot Link", "input_settestbot", style=tp.Style.DEFAULT),
+            tp.btn("👋 Set Welcome Msg", "input_setwelcome", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(rp.btn(back_text, back_cb, style=rp.Style.DANGER))
+        tp.buttons(tp.btn(back_text, back_cb, style=tp.Style.DANGER))
     )
 
 
@@ -618,180 +632,197 @@ def build_userbot_panel_msg(session, phone):
     if session:
         status_text = "🟢 Active & Ready"
         quote_text = [
-            rp.bold("📌 Userbot Status & Tools:\n\n"),
-            rp.bold("• "), "📞 ", rp.bold("Logged In Number: "), rp.code(phone), "\n\n",
-            rp.bold("• "), "⚡ ", rp.bold("Ready Commands: "), rp.italic("Userbot /emptybatch, /clear, /joinall execute karne ke liye ready hai.")
+            tp.bold("📌 Userbot Status & Tools:\n\n"),
+            tp.bold("• "), "📞 ", tp.bold("Logged In Number: "), tp.code(phone), "\n\n",
+            tp.bold("• "), "⚡ ", tp.bold("Ready Commands: "), tp.italic("Userbot /emptybatch, /clear, /joinall execute karne ke liye ready hai.")
         ]
-        action_btn = rp.buttons(rp.btn("🚪 Logout (Delete Session)", "userbot_logout", style=rp.Style.DANGER))
+        action_btn = tp.buttons(tp.btn("🚪 Logout (Delete Session)", "userbot_logout", style=tp.Style.DANGER))
     else:
         status_text = "🔴 Not Logged In"
         quote_text = [
-            rp.bold("📌 Userbot Status:\n\n"),
-            rp.bold("• "), "⚠️ ", rp.bold("No Session: "), rp.italic("Koi active userbot session nahi mila.\n\n"),
-            rp.bold("• "), "🔑 ", rp.bold("Login Required: "), rp.italic("Userbot mass cleanup features use karne ke liye login karein.")
+            tp.bold("📌 Userbot Status:\n\n"),
+            tp.bold("• "), "⚠️ ", tp.bold("No Session: "), tp.italic("Koi active userbot session nahi mila.\n\n"),
+            tp.bold("• "), "🔑 ", tp.bold("Login Required: "), tp.italic("Userbot mass cleanup features use karne ke liye login karein.")
         ]
-        action_btn = rp.buttons(
-            rp.btn("🔑 Login (Phone + OTP)", "input_userbotphone", style=rp.Style.SUCCESS),
-            rp.btn("📝 Paste Session String", "input_userbotsession", style=rp.Style.DEFAULT)
+        action_btn = tp.buttons(
+            tp.btn("🔑 Login (Phone + OTP)", "input_userbotphone", style=tp.Style.SUCCESS),
+            tp.btn("📝 Paste Session String", "input_userbotsession", style=tp.Style.DEFAULT)
         )
 
-    return rp.message(
-        rp.heading("🤖 USERBOT CONTROL PANEL"),
-        rp.para("Status: ", rp.bold(status_text)),
-        rp.divider(),
-        rp.expandable_quote(quote_text),
+    return tp.message(
+        tp.heading("🤖 USERBOT CONTROL PANEL"),
+        tp.para("Status: ", tp.bold(status_text)),
+        tp.divider(),
+        tp.expandable_quote(quote_text),
         action_btn,
-        rp.buttons(rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DANGER))
+        tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))
     )
 
 
 def build_admin_users_panel_msg(back_cb="goto_admin_panel"):
     back_text = "🔙 Back to Admin Panel" if back_cb == "goto_admin_panel" else "🔙 Back to Terminal"
-    return rp.message(
-        rp.heading("👥 User Management"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 User Tools Pointers:\n\n"),
-            rp.bold("• "), "🚫 ", rp.bold("Ban / Unban"), " — ", rp.italic("User access control manage karein\n\n"),
-            rp.bold("• "), "👢 ", rp.bold("Kick User"), " — ", rp.italic("Batch se member ko remove karein\n\n"),
-            rp.bold("• "), "🔍 ", rp.bold("Find User"), " — ", rp.italic("Username ya ID se lookup karein\n\n"),
-            rp.bold("• "), "♻️ ", rp.bold("Reset Data"), " — ", rp.italic("User stats aur demo reset karein")
+    return tp.message(
+        tp.heading("👥 User Management"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 User Tools Pointers:\n\n"),
+            tp.bold("• "), "🚫 ", tp.bold("Ban / Unban"), " — ", tp.italic("User access control manage karein\n\n"),
+            tp.bold("• "), "👢 ", tp.bold("Kick User"), " — ", tp.italic("Batch se member ko remove karein\n\n"),
+            tp.bold("• "), "🔍 ", tp.bold("Find User"), " — ", tp.italic("Username ya ID se lookup karein\n\n"),
+            tp.bold("• "), "♻️ ", tp.bold("Reset Data"), " — ", tp.italic("User stats aur demo reset karein")
         ]),
-        rp.buttons(
-            rp.btn("🚫 Ban User", "input_ban", style=rp.Style.DANGER),
-            rp.btn("✅ Unban User", "input_unban", style=rp.Style.SUCCESS)
+        tp.buttons(
+            tp.btn("🚫 Ban User", "input_ban", style=tp.Style.DANGER),
+            tp.btn("✅ Unban User", "input_unban", style=tp.Style.SUCCESS)
         ),
-        rp.buttons(
-            rp.btn("👢 Kick User", "input_kick", style=rp.Style.DANGER),
-            rp.btn("🔍 Find User", "input_find", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("👢 Kick User", "input_kick", style=tp.Style.DANGER),
+            tp.btn("🔍 Find User", "input_find", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("♻️ Reset User Data", "input_resetuser", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("♻️ Reset User Data", "input_resetuser", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(rp.btn(back_text, back_cb, style=rp.Style.DANGER))
+        tp.buttons(tp.btn(back_text, back_cb, style=tp.Style.DANGER))
     )
 
 
 def build_admin_approvals_panel_msg(back_cb="goto_admin_panel"):
     back_text = "🔙 Back to Admin Panel" if back_cb == "goto_admin_panel" else "🔙 Back to Terminal"
-    return rp.message(
-        rp.heading("✅ Access Approvals"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Approvals Guide Pointers:\n\n"),
-            rp.bold("• "), "🕐 ", rp.bold("Approve Demo"), " — ", rp.italic("Demo access grant karein\n\n"),
-            rp.bold("• "), "✅ ", rp.bold("Approve Perm"), " — ", rp.italic("Permanent access approve karein\n\n"),
-            rp.bold("• "), "⏳ ", rp.bold("Extend Demo"), " — ", rp.italic("User ke time limit ko extend karein\n\n"),
-            rp.bold("• "), "🔗 ", rp.bold("Generate Link"), " — ", rp.italic("3-hour demo invite link banayein")
+    return tp.message(
+        tp.heading("✅ Access Approvals"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 Approvals Guide Pointers:\n\n"),
+            tp.bold("• "), "🕐 ", tp.bold("Approve Demo"), " — ", tp.italic("Demo access grant karein\n\n"),
+            tp.bold("• "), "✅ ", tp.bold("Approve Perm"), " — ", tp.italic("Permanent access approve karein\n\n"),
+            tp.bold("• "), "⏳ ", tp.bold("Extend Demo"), " — ", tp.italic("User ke time limit ko extend karein\n\n"),
+            tp.bold("• "), "🔗 ", tp.bold("Generate Link"), " — ", tp.italic("3-hour demo invite link banayein")
         ]),
-        rp.buttons(
-            rp.btn("🕐 Approve Demo", "input_demo", style=rp.Style.SUCCESS),
-            rp.btn("✅ Approve Perm", "input_perm", style=rp.Style.SUCCESS)
+        tp.buttons(
+            tp.btn("🕐 Approve Demo", "input_demo", style=tp.Style.SUCCESS),
+            tp.btn("✅ Approve Perm", "input_perm", style=tp.Style.SUCCESS)
         ),
-        rp.buttons(
-            rp.btn("⏳ Extend Demo", "input_extend", style=rp.Style.DEFAULT),
-            rp.btn("🔗 Gen Demo Link", "input_gendemo", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("⏳ Extend Demo", "input_extend", style=tp.Style.DEFAULT),
+            tp.btn("🔗 Gen Demo Link", "input_gendemo", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(rp.btn(back_text, back_cb, style=rp.Style.DANGER))
+        tp.buttons(tp.btn(back_text, back_cb, style=tp.Style.DANGER))
     )
 
 
 def build_commands_manual_msg():
-    return rp.message(
-        rp.heading("📖 Master Commands & Manual"),
-        rp.para("Neeche sabhi hidden aur terminal commands diye gaye hain. Expand karke details dekhein:"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("🤖 Userbot & Cleanup Commands:\n\n"),
-            rp.bold("• "), "🌐 ", rp.code("/joinall"), " — Userbot sabhi channels auto-join karein\n\n",
-            rp.bold("• "), "🧹 ", rp.code("/emptybatch <chat_id>"), " — Batch se un-approved mass-kick karein\n\n",
-            rp.bold("• "), "🗑️ ", rp.code("/clear <chat_id>"), " — Specific chat ke messages delete karein\n\n",
-            rp.bold("• "), "❌ ", rp.code("/del <N>"), " — Pichle N messages delete karein (Ex: ", rp.code("/del 10"), ")"
-        ]),
-        rp.expandable_quote([
-            rp.bold("🔑 Access & Approvals Commands:\n\n"),
-            rp.bold("• "), "⏳ ", rp.code("/demo <link> <time>"), " — Temporary demo approve karein\n\n",
-            rp.bold("• "), "✅ ", rp.code("/perm <link>"), " — Permanent access approve karein\n\n",
-            rp.bold("• "), "🔗 ", rp.code("/gendemo <uid> <bid>"), " — 3-hour demo invite link banayein\n\n",
-            rp.bold("• "), "⏱️ ", rp.code("/extend <uid> <bid> <hours>"), " — Active demo extend karein\n\n",
-            rp.bold("• "), "👢 ", rp.code("/kick <uid> <bid>"), " — User ko channel se remove karein"
-        ]),
-        rp.expandable_quote([
-            rp.bold("💎 Batch & Config Commands:\n\n"),
-            rp.bold("• "), "💰 ", rp.code("/setprice <bid> <price>"), " — Paid Batch price update karein\n\n",
-            rp.bold("• "), "📝 ", rp.code("/setrequestnote <msg>"), " — Batch demand note customize karein\n\n",
-            rp.bold("• "), "👋 ", rp.code("/setwelcome <bid> <msg>"), " — Custom welcome message set karein\n\n",
-            rp.bold("• "), "🤖 ", rp.code("/settestbot <link>"), " — Test bot link update karein"
-        ]),
-        rp.expandable_quote([
-            rp.bold("💾 Database & Promo Commands:\n\n"),
-            rp.bold("• "), "🎟️ ", rp.code("/genvoucher <CODE> <PTS> <USES>"), " — Promo voucher banayein\n\n",
-            rp.bold("• "), "📋 ", rp.code("/vouchers"), " — Active promo vouchers ki list dekhein\n\n",
-            rp.bold("• "), "🙋 ", rp.code("/batchrequests"), " — Users ki batch demands dekhein\n\n",
-            rp.bold("• "), "💾 ", rp.code("/backup"), " / ", rp.code("/sync"), " / ", rp.code("/allusers")
-        ]),
-        rp.buttons(rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DANGER))
+    return tp.card(
+        "📖 Master Commands & Manual",
+        subtitle="Tap any section below to expand",
+        blocks=tp.accordion(
+            [
+                (
+                    "🤖 Userbot & Cleanup Commands",
+                    "/joinall — Userbot sabhi channels auto-join kare\n"
+                    "/emptybatch <chat_id> — Un-approved users ko mass-kick karein\n"
+                    "/clear — Mandatory channel chhod chuke users ko saaf karein\n"
+                    "/del <N> — Pichle N messages delete karein (Ex: /del 10)",
+                ),
+                (
+                    "🔑 Access & Approvals Commands",
+                    "/demo <link> <time> — Temporary demo approve karein\n"
+                    "/perm <link> — Permanent access approve karein\n"
+                    "/gendemo <uid> <bid> — 3-hour demo invite link banayein\n"
+                    "/extend <uid> <bid> <hours> — Active demo extend karein\n"
+                    "/kick <uid> <bid> — User ko channel se remove karein",
+                ),
+                (
+                    "💎 Batch & Config Commands",
+                    "/setprice <bid> <price> — Paid Batch price update karein\n"
+                    "/setrequestnote <msg> — Batch demand note customize karein\n"
+                    "/setwelcome <bid> <msg> — Custom welcome message set karein\n"
+                    "/settestbot <link> — Test bot link update karein",
+                ),
+                (
+                    "💾 Database, Maintenance & Promo",
+                    "/maint or /maintenance — Maintenance Mode ON/OFF toggle karein\n"
+                    "/addtester / /deltester / /testers — Test users manage karein\n"
+                    "/genvoucher <CODE> <PTS> <USES> — Promo voucher banayein\n"
+                    "/vouchers / /batchrequests / /backup / /sync / /allusers",
+                ),
+            ],
+            open_first=True,
+        ),
+        buttons_rows=[tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))],
     )
 
 
 def build_owner_panel_kb():
-    return rp.message(
-        rp.heading("👑 SYSTEM MASTER TERMINAL"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 System Master Modules Pointers:\n\n"),
-            rp.bold("• "), "🔒 ", rp.bold("Security"), " — ", rp.italic("Lockdown, locks, maintenance mode\n\n"),
-            rp.bold("• "), "💾 ", rp.bold("Database"), " — ", rp.italic("Backup, users, coins, vouchers\n\n"),
-            rp.bold("• "), "📦 ", rp.bold("Batches"), " — ", rp.italic("Add/delete batches & categories\n\n"),
-            rp.bold("• "), "🧑‍💼 ", rp.bold("Staff"), " — ", rp.italic("Admin permissions grant/revoke & staff list\n\n"),
-            rp.bold("• "), "📢 ", rp.bold("Comms"), " — ", rp.italic("Global broadcast & batch notifications\n\n"),
-            rp.bold("• "), "📊 ", rp.bold("Analytics"), " — ", rp.italic("Real-time performance & stats\n\n"),
-            rp.bold("• "), "🤖 ", rp.bold("Userbot"), " — ", rp.italic("String session manager & status\n\n"),
-            rp.bold("• "), "📖 ", rp.bold("Commands"), " — ", rp.italic("Hidden commands manual")
-        ]),
-        rp.buttons(
-            rp.btn("🔒 Security & Locks", "dash_locks", style=rp.Style.DEFAULT),
-            rp.btn("💾 Database Tools", "dash_db", style=rp.Style.DEFAULT)
-        ),
-        rp.buttons(
-            rp.btn("📦 Batches & Cats", "dash_batches", style=rp.Style.DEFAULT),
-            rp.btn("🧑‍💼 Staff & Admins", "dash_staff", style=rp.Style.DEFAULT)
-        ),
-        rp.buttons(
-            rp.btn("📢 Communications", "dash_comms", style=rp.Style.DEFAULT),
-            rp.btn("📊 Analytics & Stats", "dash_stats", style=rp.Style.DEFAULT)
-        ),
-        rp.buttons(
-            rp.btn("🤖 Userbot Login", "userbot_details", style=rp.Style.DEFAULT),
-            rp.btn("📖 All Commands", "dash_commands", style=rp.Style.DEFAULT)
-        ),
-        rp.buttons(
-            rp.btn("🔄 Switch Panel", "role_selector", style=rp.Style.SUCCESS)
-        )
+    user_cnt = len(DB.get("USER_DATA", {}))
+    batch_cnt = len(DB.get("ALL_CHATS", {}))
+    is_maint = DB.get("MAINTENANCE_MODE", False)
+    return tp.card(
+        f"👑 {tp.small_caps('System Master Terminal')}",
+        blocks=[
+            tp.kv_table(
+                {
+                    "Students": str(user_cnt),
+                    "Batches": str(batch_cnt),
+                    "Maintenance": tp.badge("ON", "danger") if is_maint else tp.badge("LIVE", "live"),
+                },
+                code_values=True,
+            ),
+            *tp.accordion(
+                [
+                    (
+                        "📌 System Master Modules Pointers",
+                        "• Security — Lockdown, locks, maintenance & testers\n"
+                        "• Database — Backup, users, coins, vouchers & topic arranger\n"
+                        "• Batches — Add/delete batches, supergroups & categories\n"
+                        "• Comms — Global broadcast, channel posts & stats",
+                    )
+                ],
+                open_first=False,
+            ),
+        ],
+        buttons_rows=[
+            tp.buttons(
+                tp.btn("🔒 Security & Locks", "dash_locks", style=tp.Style.PRIMARY),
+                tp.btn("💾 Database Tools", "dash_db", style=tp.Style.PRIMARY),
+            ),
+            tp.buttons(
+                tp.btn("📦 Batches & Cats", "dash_batches", style=tp.Style.SUCCESS),
+                tp.btn("🧑‍💼 Staff & Admins", "dash_staff", style=tp.Style.DEFAULT),
+            ),
+            tp.buttons(
+                tp.btn("📢 Communications", "dash_comms", style=tp.Style.PRIMARY),
+                tp.btn("📊 Analytics & Stats", "dash_stats", style=tp.Style.SUCCESS),
+            ),
+            tp.buttons(
+                tp.btn("🤖 Userbot Login", "userbot_details", style=tp.Style.DEFAULT),
+                tp.btn("📖 All Commands", "dash_commands", style=tp.Style.DEFAULT),
+            ),
+            tp.buttons(tp.btn("🔄 Switch Panel", "role_selector", style=tp.Style.SUCCESS)),
+        ],
     )
 
 
 def build_admin_panel_kb():
-    return rp.message(
-        rp.heading("🛡 ADMINISTRATOR DASHBOARD"),
-        rp.divider(),
-        rp.expandable_quote([
-            rp.bold("📌 Admin Tools Pointers:\n\n"),
-            rp.bold("• "), "👥 ", rp.bold("Users"), " — ", rp.italic("Ban, Unban, Kick, Find & Reset user data\n\n"),
-            rp.bold("• "), "✅ ", rp.bold("Approvals"), " — ", rp.italic("Demo aur Permanent access request approval\n\n"),
-            rp.bold("• "), "📦 ", rp.bold("Batches"), " — ", rp.italic("Add/Delete batches & categories\n\n"),
-            rp.bold("• "), "📢 ", rp.bold("Comms"), " — ", rp.italic("Broadcast announcements & custom posts")
+    return tp.message(
+        tp.heading("🛡 ADMINISTRATOR DASHBOARD"),
+        tp.divider(),
+        tp.expandable_quote([
+            tp.bold("📌 Admin Tools Pointers:\n\n"),
+            tp.bold("• "), "👥 ", tp.bold("Users"), " — ", tp.italic("Ban, Unban, Kick, Find & Reset user data\n\n"),
+            tp.bold("• "), "✅ ", tp.bold("Approvals"), " — ", tp.italic("Demo aur Permanent access request approval\n\n"),
+            tp.bold("• "), "📦 ", tp.bold("Batches"), " — ", tp.italic("Add/Delete batches & categories\n\n"),
+            tp.bold("• "), "📢 ", tp.bold("Comms"), " — ", tp.italic("Broadcast announcements & custom posts")
         ]),
-        rp.buttons(
-            rp.btn("👥 Users Management", "adash_users", style=rp.Style.DEFAULT),
-            rp.btn("✅ Approvals Center", "adash_approvals", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("👥 Users Management", "adash_users", style=tp.Style.DEFAULT),
+            tp.btn("✅ Approvals Center", "adash_approvals", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("📦 Batches Management", "adash_batches", style=rp.Style.DEFAULT),
-            rp.btn("📢 Communications", "adash_comms", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("📦 Batches Management", "adash_batches", style=tp.Style.DEFAULT),
+            tp.btn("📢 Communications", "adash_comms", style=tp.Style.DEFAULT)
         ),
-        rp.buttons(
-            rp.btn("🔄 Switch Panel", "role_selector", style=rp.Style.SUCCESS)
+        tp.buttons(
+            tp.btn("🔄 Switch Panel", "role_selector", style=tp.Style.SUCCESS)
         )
     )
 
@@ -800,28 +831,28 @@ def build_role_selector_kb(user_id):
     is_owner = str(user_id) == str(OWNER_ID)
     owner_btn = []
     if is_owner:
-        owner_btn = [rp.buttons(rp.btn("👑 Owner Panel", "goto_owner_panel", style=rp.Style.DEFAULT))]
+        owner_btn = [tp.buttons(tp.btn("👑 Owner Panel", "goto_owner_panel", style=tp.Style.DEFAULT))]
         
-    return rp.message(
-        rp.heading("🎛 Select Panel"),
-        rp.para(rp.bold("Aap kis panel me jaana chahte hain?")),
-        rp.divider(),
+    return tp.message(
+        tp.heading("🎛 Select Panel"),
+        tp.para(tp.bold("Aap kis panel me jaana chahte hain?")),
+        tp.divider(),
         *owner_btn,
-        rp.buttons(
-            rp.btn("🛡 Admin Panel", "goto_admin_panel", style=rp.Style.DEFAULT),
-            rp.btn("👤 User Panel", "goto_user_panel", style=rp.Style.DEFAULT)
+        tp.buttons(
+            tp.btn("🛡 Admin Panel", "goto_admin_panel", style=tp.Style.DEFAULT),
+            tp.btn("👤 User Panel", "goto_user_panel", style=tp.Style.DEFAULT)
         )
     )
 
 
 async def show_role_selector(client: Client, message: Message, user):
     msg = build_role_selector_kb(user.id)
-    await client.send_rich_message(message.chat.id, rich_message=msg)
+    await tp.send(client, message.chat.id, msg)
 
 
 async def show_role_selector_cb(client: Client, q: CallbackQuery):
     msg = build_role_selector_kb(q.from_user.id)
-    await rp.edit(client, q.message.chat.id, q.message.id, msg)
+    await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
 
 async def goto_owner_panel_cb(client: Client, q: CallbackQuery):
@@ -829,7 +860,7 @@ async def goto_owner_panel_cb(client: Client, q: CallbackQuery):
         return await q.answer("  Access Denied! Owner Only.", show_alert=True)
     await q.answer()
     msg = build_owner_panel_kb()
-    await rp.edit(client, q.message.chat.id, q.message.id, msg)
+    await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
 
 async def goto_admin_panel_cb(client: Client, q: CallbackQuery):
@@ -837,7 +868,7 @@ async def goto_admin_panel_cb(client: Client, q: CallbackQuery):
         return await q.answer("  Access Denied! Admins Only.", show_alert=True)
     await q.answer()
     msg = build_admin_panel_kb()
-    await rp.edit(client, q.message.chat.id, q.message.id, msg)
+    await tp.edit(client, q.message.chat.id, q.message.id, msg)
 
 
 async def goto_user_panel_cb(client: Client, q: CallbackQuery):
@@ -925,34 +956,21 @@ async def start(client: Client, message: Message):
 
     await get_or_create_topic(user, client)
 
-    import richpyro as rp
     # --- LOADING ANIMATION ---
-    loading_msg = await rp.send(
+    loading_msg = await tp.send(
         client, 
         message.chat.id, 
-        rp.message(rp.para("⏳ ", rp.italic("Loading, please wait...")))
+        tp.message(tp.para("⏳ ", tp.italic("Loading, please wait...")))
     )
     await asyncio.sleep(0.7)
 
     if str(user.id) == str(OWNER_ID) or is_admin(user.id):
         # Owner ko 3 panel (Owner/Admin/User) aur Admin ko 2 panel (Admin/User) dikhega
         msg = build_role_selector_kb(user.id)
-        await rp.edit(client, loading_msg.chat.id, loading_msg.id, msg)
+        await tp.safe_edit(client, loading_msg.chat.id, loading_msg.id, msg)
     elif await check_membership_pyro(user.id, client):
         if not DB["USER_DATA"].get(user_key, {}).get("tnc_accepted", False):
-            tnc_msg = rp.message(
-                rp.para("⚠️ ", rp.bold("STRICT WARNING & TERMS OF SERVICE")),
-                rp.divider(),
-                rp.para("🇬🇧 ", rp.bold("ENGLISH:")),
-                rp.para("If you leave the Main Channel or block this bot, you will be ", rp.bold("INSTANTLY REMOVED"), " from ALL joined groups and channels."),
-                rp.divider(),
-                rp.para("🇮🇳 ", rp.bold("HINDI:")),
-                rp.para("Agar aapne Main Channel ko chhoda (leave kiya) ya is bot ko block kiya, toh aapko sabhi groups aur channels se ", rp.bold("TURANT NIKAL"), " diya jayega."),
-                rp.divider(),
-                rp.para("✅ ", rp.italic("Click 'I Read & Accept' only if you agree to these terms.")),
-                rp.buttons(rp.btn("✅ I Read & Accept", "accept_tnc", style=rp.Style.SUCCESS))
-            )
-            await rp.edit(client, message.chat.id, loading_msg.id, tnc_msg)
+            await tp.safe_edit(client, message.chat.id, loading_msg.id, build_tnc_msg())
         else:
             if "pending_referral" in DB["USER_DATA"][user_key]:
                 referrer_id = DB["USER_DATA"][user_key].pop("pending_referral")
@@ -974,7 +992,7 @@ async def start(client: Client, message: Message):
                     await cast_batch_demand_vote(client, user.id, bname)
 
             msg = build_home_menu(user_key, user)
-            await rp.edit(client, loading_msg.chat.id, loading_msg.id, msg)
+            await tp.safe_edit(client, loading_msg.chat.id, loading_msg.id, msg)
     else:
         if not DB.get("NEW_USERS_ALLOWED", True):
             return await loading_msg.edit_text("🚫 **Entry Closed!**", parse_mode=ParseMode.MARKDOWN)
@@ -1018,10 +1036,10 @@ async def start_from_cb(client: Client, q: CallbackQuery):
     
     if str(user.id) == str(OWNER_ID):
         msg = build_owner_panel_kb()
-        await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
     elif is_admin(user.id):
         msg = build_admin_panel_kb()
-        await rp.edit(client, q.message.chat.id, q.message.id, msg)
+        await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
     elif await check_membership_pyro(user.id, client):
         if not DB["USER_DATA"].get(user_key, {}).get("tnc_accepted", False):
             await show_tnc_menu_cb(client, q)

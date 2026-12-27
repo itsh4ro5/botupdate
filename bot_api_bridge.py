@@ -451,22 +451,48 @@ def build_giveaway_claim_card(code: str, points: float, max_uses: int, used_coun
     return {"text": html, "reply_markup": kb}
 
 def to_pyrogram_markup(markup_dict: Optional[Dict[str, Any]]):
-    """Converts standard Bot API inline_keyboard dict into Pyrogram InlineKeyboardMarkup."""
-    from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+    """Converts standard Bot API inline_keyboard dict into styled Pyrogram InlineKeyboardMarkup via telepyro_plus."""
+    from pyrogram.types import InlineKeyboardMarkup
+    import telepyro_plus as tp
     if not markup_dict or "inline_keyboard" not in markup_dict:
         return InlineKeyboardMarkup([])
+    style_map = {
+        "default": tp.Style.DEFAULT,
+        "primary": tp.Style.PRIMARY,
+        "success": tp.Style.SUCCESS,
+        "danger": tp.Style.DANGER,
+    }
     rows = []
     for r in markup_dict["inline_keyboard"]:
         row_btns = []
         for b in r:
+            label = b["text"]
+            explicit_style = style_map.get(str(b.get("style", "")).lower())
+            if explicit_style is None:
+                lbl_l = str(label).lower()
+                if any(x in lbl_l for x in ["delete", "🗑️", "❌", "cancel", "remove", "ban", "exit"]):
+                    explicit_style = tp.Style.DANGER
+                elif any(x in lbl_l for x in ["mark live", "claim", "✅", "invite", "confirm", "🎁", "🟢"]):
+                    explicit_style = tp.Style.SUCCESS
+                elif any(x in lbl_l for x in ["refresh", "🔄", "manage", "open", "menu"]):
+                    explicit_style = tp.Style.PRIMARY
+                else:
+                    explicit_style = tp.Style.DEFAULT
+
             if "url" in b:
-                row_btns.append(InlineKeyboardButton(b["text"], url=b["url"]))
+                row_btns.append(tp.inline_btn(label, url=b["url"], style=explicit_style))
             elif "web_app" in b:
-                row_btns.append(InlineKeyboardButton(b["text"], web_app=WebAppInfo(url=b["web_app"].get("url"))))
+                row_btns.append(tp.inline_btn(label, web_app=b["web_app"].get("url"), style=explicit_style))
+            elif "copy_text" in b:
+                ct = b["copy_text"].get("text") if isinstance(b["copy_text"], dict) else b["copy_text"]
+                row_btns.append(tp.inline_btn(label, copy_text=str(ct), style=explicit_style))
+            elif "user_id" in b:
+                row_btns.append(tp.user_profile_btn(label, b["user_id"], style=explicit_style))
             else:
-                row_btns.append(InlineKeyboardButton(b["text"], callback_data=b.get("callback_data", "noop")))
-        rows.append(row_btns)
-    return InlineKeyboardMarkup(rows)
+                row_btns.append(tp.inline_btn(label, callback_data=b.get("callback_data", "noop"), style=explicit_style))
+        if row_btns:
+            rows.append(row_btns)
+    return tp.inline_markup(*rows) if rows else InlineKeyboardMarkup([])
 
 def build_interactive_broadcast_card(title: str, text: str, tag: str = "⚡ ANNOUNCEMENT", cta_text: Optional[str] = None, cta_url: Optional[str] = None) -> Dict[str, Any]:
     """Builds an ultra-modern branded broadcast card with gradient header style and direct actions."""

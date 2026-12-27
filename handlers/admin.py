@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -58,7 +58,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 
 async def cmd_add_admin(client: Client, message: Message):
     if not is_owner_msg(message):
@@ -190,25 +190,36 @@ async def cmd_testers(client: Client, message: Message):
         return
     testers = DB.get("TESTER_IDS", [])
     user_db = DB.get("USER_DATA", {})
-    kb = InlineKeyboardMarkup([[InlineKeyboardButton("🧪 Manage Test Users", callback_data="sec_testers")]])
     if not testers:
-        return await message.reply_text(
-            "🧪 Koi Test User configured nahi hai.\nUse `/addtester <user_id or @username>` or click below:",
-            reply_markup=kb,
-            parse_mode=ParseMode.MARKDOWN
+        empty_card = tp.card(
+            "🧪 Authorized Test Users",
+            blocks=[
+                tp.callout(
+                    "Koi Test User configured nahi hai. `/addtester <user_id or @username>` use karein ya niche button dabayein.",
+                    title="Empty Tester List",
+                    kind="info",
+                )
+            ],
+            buttons_rows=[tp.buttons(tp.btn("🧪 Manage Test Users", "sec_testers", style=tp.Style.PRIMARY))],
         )
-    t_lines = []
+        return await send_card_reply(client, message, empty_card)
+    rows = []
     for uid in testers:
         u_rec = user_db.get(uid) or user_db.get(str(uid)) or {}
-        u_name = u_rec.get("name")
-        t_lines.append(f"• `{uid}`" + (f" ({u_name})" if u_name else ""))
-    t_list = "\n".join(t_lines)
-    await message.reply_text(
-        f"🧪 **Authorized Test Users ({len(testers)}):**\n\n{t_list}\n\n"
-        "*Test Users have full unrestricted access to Bot & WebApp even when Maintenance Mode is ON.*",
-        reply_markup=kb,
-        parse_mode=ParseMode.MARKDOWN
+        u_name = u_rec.get("name") or "Authorized User"
+        rows.append((str(uid), u_name))
+    testers_card = tp.card(
+        f"🧪 Authorized Test Users ({len(testers)})",
+        blocks=[
+            tp.kv_table(rows, key_header="User ID", val_header="Name", code_values=True),
+            tp.callout(
+                "Test Users have full unrestricted access to Bot & WebApp even when Maintenance Mode is ON.",
+                kind="success",
+            ),
+        ],
+        buttons_rows=[tp.buttons(tp.btn("🧪 Manage Test Users", "sec_testers", style=tp.Style.PRIMARY))],
     )
+    await send_card_reply(client, message, testers_card)
 
 
 async def cmd_deluser(client: Client, message: Message):
@@ -569,12 +580,15 @@ async def cmd_user_lookup(client: Client, message: Message):
     f.name = f"user_{target}_data.txt"
     f.seek(0)
 
-    kb = [[InlineKeyboardButton("🎁 Gift Coin to this User", callback_data=f"giftcoin_direct_{target}")]]
+    kb = tp.inline_markup([
+        tp.inline_btn("🎁 Gift Coin to this User", callback_data=f"giftcoin_direct_{target}", style=tp.Style.SUCCESS),
+        tp.inline_btn("👤 Open Student Profile", callback_data=f"t_open_prof_{target}", style=tp.Style.PRIMARY),
+    ])
     await msg.delete()
     await message.reply_document(
         document=f,
         caption=f"🔍 **USER DATA — `{target}`**\n📛 {name} | {username}",
-        reply_markup=InlineKeyboardMarkup(kb),
+        reply_markup=kb,
         parse_mode=ParseMode.MARKDOWN,
     )
 
@@ -655,20 +669,46 @@ async def cmd_kick_user(client: Client, message: Message):
 async def cmd_stats(client: Client, message: Message):
     if not is_admin_msg(message):
         return
-    t = (
-        f"  **Statistics**\n"
-        f"  Storage: {'MongoDB  ' if MONGO_URL else 'Local  '}\n"
-        f"  Lockdown: {'  ON' if not DB.get('NEW_USERS_ALLOWED', True) else '  OFF'}\n"
-        f"  Free Locked: {'  YES' if DB.get('FREE_LOCKED', False) else '  NO'}\n"
-        f"  Paid Locked: {'  YES' if DB.get('PAID_LOCKED', False) else '  NO'}\n"
-        f"  Test Bot Locked: {'  YES' if DB.get('TEST_BOT_LOCKED', False) else '  NO'}\n\n"
-        f"  Users: {len(DB.get('USER_DATA', {}))}\n"
-        f"  Free: {len(DB.get('FREE_CHANNELS', {}))}\n"
-        f"  Paid: {len(DB.get('PAID_CHANNELS', {}))}\n"
-        f"  Special: {len(DB.get('SPECIAL_CHANNELS', {}))}\n"
-        f"  Blocked: {len(DB.get('BLOCKED_USERS', []))}"
+    total_users = len(DB.get("USER_DATA", {}))
+    free_cnt = len(DB.get("FREE_CHANNELS", {}))
+    paid_cnt = len(DB.get("PAID_CHANNELS", {}))
+    special_cnt = len(DB.get("SPECIAL_CHANNELS", {}))
+    blocked_cnt = len(DB.get("BLOCKED_USERS", []))
+    testers_cnt = len(DB.get("TESTER_IDS", []))
+
+    stats_card = tp.card(
+        "📊 System Telemetry & Live Statistics",
+        subtitle="TelePyro+ Live Operations Summary",
+        blocks=[
+            tp.bento_grid(
+                ("👥 Total Registered Students", str(total_users)),
+                [
+                    ("🆓 Free Batches", str(free_cnt)),
+                    ("💎 Paid Batches", str(paid_cnt)),
+                    ("✨ Special Batches", str(special_cnt)),
+                    ("🚫 Blocked Users", str(blocked_cnt)),
+                ],
+                columns=2,
+            ),
+            tp.kv_table(
+                {
+                    "Storage": "MongoDB ☁️" if MONGO_URL else "Local JSON 💾",
+                    "Maintenance Mode": tp.badge("ON", "danger") if DB.get("MAINTENANCE_MODE", False) else tp.badge("LIVE", "live"),
+                    "New User Entry": tp.badge("LOCKED", "warn") if not DB.get("NEW_USERS_ALLOWED", True) else tp.badge("OPEN", "ok"),
+                    "Free / Paid Lock": f"{'🔒' if DB.get('FREE_LOCKED') else '🔓'} / {'🔒' if DB.get('PAID_LOCKED') else '🔓'}",
+                    "Test Bot / Testers": f"{'🔒' if DB.get('TEST_BOT_LOCKED') else '🔓'} ({testers_cnt} testers)",
+                },
+            ),
+        ],
+        buttons_rows=tp.button_grid(
+            [
+                tp.btn("⚙️ Owner Terminal", "dash_home", style=tp.Style.PRIMARY),
+                tp.btn("🔒 Security & Locks", "dash_locks", style=tp.Style.SUCCESS),
+            ],
+            cols=2,
+        ),
     )
-    await message.reply_text(t, parse_mode=ParseMode.MARKDOWN)
+    await send_card_reply(client, message, stats_card)
 
 
 async def cmd_cancel(client: Client, message: Message):
@@ -795,25 +835,32 @@ async def cmd_maintenance(client: Client, message: Message):
     await save_data_async()
     testers_count = len(DB.get("TESTER_IDS", []))
     is_on = DB["MAINTENANCE_MODE"]
-    status_text = (
-        f"🛠️ **Maintenance Mode ENABLED! (🔴 ON)**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"• Sabhi regular users ko har **Button, Command & Text** par `'Bot is under maintenance'` pop-up/alert dikhega.\n"
-        f"• Sirf **Owner, Admins & Test Users (`{testers_count}`)** freely bot use aur test kar sakte hain!"
-        if is_on
-        else
-        "🟢 **Maintenance Mode DISABLED! (🟢 OFF)**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        "Bot ab sabhi users ke liye wapas **LIVE** aur operational ho gaya hai!"
-    )
-    kb_rows = [
-        [InlineKeyboardButton("🔒 Security & Locks", callback_data="dash_locks")]
-    ]
+
+    btns = [tp.btn("🔒 Security & Locks", "dash_locks", style=tp.Style.PRIMARY)]
     if is_owner_msg(message):
-        kb_rows[0].append(InlineKeyboardButton(f"🧪 Test Users ({testers_count})", callback_data="sec_testers"))
-    msg = await message.reply_text(
-        status_text,
-        reply_markup=InlineKeyboardMarkup(kb_rows),
-        parse_mode=ParseMode.MARKDOWN,
+        btns.append(tp.btn(f"🧪 Test Users ({testers_count})", "sec_testers", style=tp.Style.SUCCESS))
+
+    maint_card = tp.card(
+        "🛠️ Maintenance Mode Control",
+        blocks=[
+            tp.callout(
+                "Sabhi regular users ko har Button, Command & Text par 'Bot is under maintenance' alert milega. "
+                "Owner, Admins aur Test Users bina rukawat testing kar sakte hain."
+                if is_on
+                else "Bot ab sabhi users ke liye wapas LIVE aur operational ho gaya hai!",
+                title="Maintenance Mode ENABLED" if is_on else "Maintenance Mode DISABLED",
+                kind="danger" if is_on else "success",
+            ),
+            tp.kv_table(
+                {
+                    "Current State": tp.badge("ON", "danger") if is_on else tp.badge("LIVE", "live"),
+                    "Authorized Testers": f"{testers_count} user(s)",
+                },
+            ),
+        ],
+        buttons_rows=tp.button_grid(btns, cols=2),
     )
+    msg = await send_card_reply(client, message, maint_card)
     await schedule_delete(client, msg, delay=180)
 
 

@@ -1,6 +1,7 @@
 import os
 import time
 import asyncio
+import inspect
 import traceback
 import importlib
 from pyrogram import StopPropagation
@@ -8,167 +9,55 @@ from pyrogram import StopPropagation
 # --- START BUTTON COLOR PATCH ---
 import pyrogram.types
 from pyrogram.enums import ButtonStyle, ChatType, ChatMemberStatus, ParseMode
-import richpyro as rp
-from pyrogram.parser.markdown import Markdown
-from pyrogram.parser.html import HTML
-from pyrogram.parser import utils as _parser_utils
-from pyrogram.raw.types import (
-    MessageEntityBold, MessageEntityItalic, MessageEntityTextUrl, 
-    MessageEntityCode, MessageEntityPre, MessageEntitySpoiler, MessageEntityStrike,
-    MessageEntityUnderline, MessageEntityCustomEmoji,
-    MessageEntityMention, MessageEntityMentionName, InputMessageEntityMentionName
-)
-
-def _patch_rich_text_classes():
-    for name in dir(pyrogram.types):
-        if name.startswith("RichText") or name.startswith("InputRich"):
-            cls = getattr(pyrogram.types, name)
-            if hasattr(cls, "write") and callable(getattr(cls, "write")):
-                orig_fn = cls.write
-                def _wrap(fn):
-                    async def _safe_write(self, *args, **kwargs):
-                        try:
-                            return await fn(self, *args, **kwargs)
-                        except TypeError as te:
-                            if "unexpected keyword argument" in str(te):
-                                cleaned = {k: v for k, v in kwargs.items() if k in ["client", "chat_id"]}
-                                return await fn(self, *args, **cleaned)
-                            raise
-                    return _safe_write
-                cls.write = _wrap(orig_fn)
-
-    try:
-        from pyrogram.types.input_content.input_rich_message import InputRichMessage
-        if hasattr(InputRichMessage, "write") and callable(getattr(InputRichMessage, "write")):
-            orig_irm_write = InputRichMessage.write
-            async def _safe_irm_write(self, *args, **kwargs):
-                try:
-                    return await orig_irm_write(self, *args, **kwargs)
-                except TypeError as te:
-                    if "unexpected keyword argument" in str(te):
-                        cleaned = {k: v for k, v in kwargs.items() if k in ["client", "chat_id"]}
-                        return await orig_irm_write(self, *args, **cleaned)
-                    raise
-            InputRichMessage.write = _safe_irm_write
-    except Exception:
-        pass
-
-_patch_rich_text_classes()
-
-def _entities_to_rich(text, entities):
-    """Convert Pyrogram parsed entities (UTF-16 offsets) cleanly into nested richpyro RichText nodes."""
-    if not text:
-        return [""]
-    if not entities:
-        return [text]
-
-    u16_text = _parser_utils.add_surrogates(text)
-    sorted_ents = sorted(entities, key=lambda e: (e.offset, -e.length))
-
-    def _un(s):
-        return _parser_utils.remove_surrogates(s) if s else ""
-
-    def _wrap_entity(ent, inner_parts, raw_span_text):
-        inner = inner_parts[0] if len(inner_parts) == 1 else inner_parts
-        if isinstance(ent, MessageEntityBold):
-            return rp.bold(inner)
-        if isinstance(ent, MessageEntityItalic):
-            return rp.italic(inner)
-        if isinstance(ent, MessageEntityCode):
-            return rp.code(raw_span_text)
-        if isinstance(ent, MessageEntityPre):
-            return rp.code(raw_span_text)
-        if isinstance(ent, MessageEntityTextUrl):
-            return rp.link(inner, ent.url)
-        if isinstance(ent, (InputMessageEntityMentionName, MessageEntityMentionName)):
-            raw_uid = getattr(ent, "user_id", None)
-            uid_val = raw_uid if isinstance(raw_uid, int) else getattr(raw_uid, "user_id", None)
-            if uid_val:
-                return rp.user_mention(inner, pyrogram.types.User(id=int(uid_val)))
-            return inner
-        if isinstance(ent, MessageEntityMention):
-            uname = raw_span_text.lstrip("@").strip()
-            return rp.mention(inner, uname) if uname else inner
-        if isinstance(ent, MessageEntitySpoiler):
-            return rp.spoiler(inner)
-        if isinstance(ent, MessageEntityStrike):
-            return rp.strike(inner)
-        if isinstance(ent, MessageEntityUnderline):
-            return rp.underline(inner)
-        if isinstance(ent, MessageEntityCustomEmoji):
-            doc_id = getattr(ent, "document_id", None)
-            if doc_id:
-                return rp.custom_emoji(str(doc_id), raw_span_text)
-            return inner
-        return inner
-
-    def _build_range(start, end, ent_list):
-        nodes = []
-        cursor = start
-        i = 0
-        while i < len(ent_list):
-            ent = ent_list[i]
-            e_start = max(ent.offset, start)
-            e_end = min(ent.offset + ent.length, end)
-            if e_end <= cursor or e_start >= end:
-                i += 1
-                continue
-            if e_start > cursor:
-                nodes.append(_un(u16_text[cursor:e_start]))
-
-            # Collect strictly nested child entities within [e_start, e_end)
-            children = []
-            j = i + 1
-            while j < len(ent_list) and ent_list[j].offset < e_end:
-                if ent_list[j].offset >= e_start and (ent_list[j].offset + ent_list[j].length) <= e_end:
-                    children.append(ent_list[j])
-                j += 1
-
-            raw_span_text = _un(u16_text[e_start:e_end])
-            if children:
-                inner_parts = _build_range(e_start, e_end, children)
-            else:
-                inner_parts = [raw_span_text]
-
-            wrapped = _wrap_entity(ent, inner_parts, raw_span_text)
-            if isinstance(wrapped, list):
-                nodes.extend(wrapped)
-            else:
-                nodes.append(wrapped)
-
-            cursor = e_end
-            i = j
-
-        if cursor < end:
-            nodes.append(_un(u16_text[cursor:end]))
-        return [n for n in nodes if n != ""]
-
-    res = _build_range(0, len(u16_text), sorted_ents)
-    return res if res else [text]
+import telepyro_plus as tp
 
 _old_send = pyrogram.Client.send_message
 _old_edit = pyrogram.Client.edit_message_text
 _old_reply = pyrogram.types.Message.reply_text
+_old_send_photo = pyrogram.Client.send_photo
+_old_send_document = pyrogram.Client.send_document
+_old_send_video = pyrogram.Client.send_video
+_old_copy_message = pyrogram.Client.copy_message
+_old_edit_markup = pyrogram.Client.edit_message_reply_markup
+
+def _infer_button_style(text: str) -> ButtonStyle:
+    t_lower = str(text or "").lower()
+    if any(x in t_lower for x in ["delete", "cancel", "remove", "ban", "kick", "lockdown", "❌", "🗑", "🛑", "🚫", "hard delete", "empty batch", "close", "exit"]):
+        return ButtonStyle.DANGER
+    if any(x in t_lower for x in ["confirm", "yes", "save", "add", "✅", "➕", "success", "join", "unlock", "free", "paid", "special", "🎁", "🚀", "i read & accept", "generate link", "claim", "mark live", "unblock", "verify"]):
+        return ButtonStyle.SUCCESS
+    if any(x in t_lower for x in ["refresh", "🔄", "leaderboard", "🏆", "manage", "⚙️", "wallet", "💳", "my batches", "all batches", "next", "prev", "▶", "◀", "launch", "🧠", "open", "test bot", "🤖", "check live status", "send join request", "request access", "apply"]):
+        return ButtonStyle.PRIMARY
+    return ButtonStyle.DEFAULT
 
 def _style_inline_markup(reply_markup):
-    """Apply native Telegram ButtonStyle colors to InlineKeyboardMarkup without stripping user_id/url/callbacks."""
-    if not reply_markup or not hasattr(reply_markup, "inline_keyboard") or not reply_markup.inline_keyboard:
+    """Apply native Telegram ButtonStyle colors via telepyro_plus without stripping user_id/url/pay/callbacks."""
+    if not reply_markup:
         return reply_markup
     try:
+        rich_types = (
+            pyrogram.types.InputRichMessage,
+            pyrogram.types.InputRichBlockButtons,
+            pyrogram.types.RichMessageButton,
+            pyrogram.types.InlineKeyboardButton,
+        )
+        if isinstance(reply_markup, rich_types) or (hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard):
+            reply_markup = tp.to_inline_keyboard(reply_markup)
+        else:
+            return reply_markup
+
+        if not reply_markup or not reply_markup.inline_keyboard:
+            return reply_markup
+
         styled_rows = []
         for row in reply_markup.inline_keyboard:
             new_row = []
             for b in row:
                 cur_style = getattr(b, "style", ButtonStyle.DEFAULT)
-                if cur_style == ButtonStyle.LINK:
-                    # Native KeyboardButtonStyle does not support ButtonStyle.LINK
-                    b.style = ButtonStyle.DEFAULT
-                elif cur_style == ButtonStyle.DEFAULT or cur_style is None:
-                    t_lower = str(getattr(b, "text", "")).lower()
-                    if any(x in t_lower for x in ["delete", "cancel", "remove", "ban", "❌", "🗑", "🛑", "🚫", "hard delete", "empty batch", "close"]):
-                        b.style = ButtonStyle.DANGER
-                    elif any(x in t_lower for x in ["confirm", "yes", "save", "add", "✅", "➕", "success", "join", "free", "paid", "special", "🎁", "🚀", "i read & accept", "generate link"]):
-                        b.style = ButtonStyle.SUCCESS
+                if cur_style == ButtonStyle.DEFAULT or cur_style is None:
+                    inferred = _infer_button_style(getattr(b, "text", ""))
+                    if inferred != ButtonStyle.DEFAULT:
+                        b.style = inferred
                 new_row.append(b)
             if new_row:
                 styled_rows.append(new_row)
@@ -189,7 +78,7 @@ async def _patched_send(client, chat_id, text=None, parse_mode=None, reply_marku
 
     # Apply native Telegram KeyboardButtonStyle colors directly to InlineKeyboardMarkup
     # Using native _old_send ensures tg://user?id= InputMessageEntityMentionName, user_id buttons, and monospace code always work cleanly.
-    if reply_markup and hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard:
+    if reply_markup:
         reply_markup = _style_inline_markup(reply_markup)
 
     return await _old_send(client, chat_id, text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
@@ -203,7 +92,7 @@ async def _patched_edit(client, chat_id, message_id, text=None, parse_mode=None,
                 return True
             raise
 
-    if reply_markup and hasattr(reply_markup, "inline_keyboard") and reply_markup.inline_keyboard:
+    if reply_markup:
         reply_markup = _style_inline_markup(reply_markup)
 
     try:
@@ -222,8 +111,33 @@ async def _patched_reply(self, text, parse_mode=None, reply_markup=None, **kwarg
             kwargs["reply_to_message_id"] = self.id
     return await _patched_send(self._client, self.chat.id, text, parse_mode, reply_markup, **kwargs)
 
+def _wrap_markup_method(orig_fn, suppress_not_modified=False):
+    sig = inspect.signature(orig_fn)
+    async def _wrapped(client, *args, **kwargs):
+        try:
+            bound = sig.bind_partial(client, *args, **kwargs)
+            if "reply_markup" in bound.arguments and bound.arguments["reply_markup"] is not None:
+                bound.arguments["reply_markup"] = _style_inline_markup(bound.arguments["reply_markup"])
+                args = bound.args[1:]
+                kwargs = bound.kwargs
+        except Exception:
+            if kwargs.get("reply_markup") is not None:
+                kwargs["reply_markup"] = _style_inline_markup(kwargs["reply_markup"])
+        try:
+            return await orig_fn(client, *args, **kwargs)
+        except Exception as e:
+            if suppress_not_modified and ("MESSAGE_NOT_MODIFIED" in str(e) or e.__class__.__name__ == "MessageNotModified"):
+                return True
+            raise
+    return _wrapped
+
 pyrogram.Client.send_message = _patched_send
 pyrogram.Client.edit_message_text = _patched_edit
+pyrogram.Client.send_photo = _wrap_markup_method(_old_send_photo)
+pyrogram.Client.send_document = _wrap_markup_method(_old_send_document)
+pyrogram.Client.send_video = _wrap_markup_method(_old_send_video)
+pyrogram.Client.copy_message = _wrap_markup_method(_old_copy_message)
+pyrogram.Client.edit_message_reply_markup = _wrap_markup_method(_old_edit_markup, suppress_not_modified=True)
 pyrogram.types.Message.reply_text = _patched_reply
 pyrogram.types.Message.reply = _patched_reply
 
@@ -386,8 +300,31 @@ async def _run_pyrogram_engine():
     @app.on_message(filters.command("ping"))
     async def _on_ping(client: Client, message: Message):
         t = time.time()
-        m = await message.reply_text("🏓 **Pinging MTProto Sockets...**")
-        await m.edit_text(f"🏓 **Pong!**\n⚡ **Speed:** `{round((time.time() - t) * 1000)}ms`\n🛡️ **Protocol:** `Pyrogram MTProto`")
+        thread_id = getattr(message, "message_thread_id", None)
+        m = await tp.send(
+            client,
+            message.chat.id,
+            tp.text("🏓 Pinging MTProto Sockets..."),
+            message_thread_id=thread_id,
+        )
+        latency_ms = round((time.time() - t) * 1000)
+        ping_card = tp.card(
+            "🏓 Pong! Live Socket Telemetry",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Status": tp.badge("ONLINE", "live"),
+                        "Latency": f"{latency_ms} ms",
+                        "Engine": f"Kurigram {pyrogram.__version__}",
+                        "UI Kit": f"TelePyro+ {tp.__version__}",
+                    },
+                    code_values=True,
+                ),
+            ],
+            show_divider=True,
+        )
+        if m:
+            await tp.safe_edit(client, m.chat.id, m.id, ping_card)
 
     @app.on_message(filters.command("id") & filters.private)
     async def _on_id(client: Client, message: Message):

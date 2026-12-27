@@ -11,7 +11,7 @@ import logging
 import json
 import config
 from config import *
-import richpyro as rp
+import telepyro_plus as tp
 import pyrogram
 from pyrogram import Client, filters
 from pyrogram.enums import ButtonStyle, ChatMemberStatus, ChatType, ParseMode
@@ -59,7 +59,7 @@ from bot_api_bridge import (
 
 logger = logging.getLogger(__name__)
 from .common import *
-from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID, _patch_rich_text_classes
+from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 
 async def cmd_gendemo(client: Client, message: Message):
     if not is_admin_msg(message):
@@ -353,14 +353,14 @@ def build_batch_requests_msg(page: int = 0):
     statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
 
     if not reqs:
-        return rp.message(
-            rp.heading("📋 Batch Demands & Checklist"),
-            rp.divider(),
-            rp.expandable_quote([
-                ce("INFO", "ℹ️"), " ", rp.bold("Abhi tak koi batch requests nahi aayi hain."), "\n\n",
-                rp.italic("Jab users 'Request Batch' button se demand submit karenge, wo yahan checkbox checklist format me dikhengi.")
+        return tp.message(
+            tp.heading("📋 Batch Demands & Checklist"),
+            tp.divider(),
+            tp.expandable_quote([
+                ce("INFO", "ℹ️"), " ", tp.bold("Abhi tak koi batch requests nahi aayi hain."), "\n\n",
+                tp.italic("Jab users 'Request Batch' button se demand submit karenge, wo yahan checkbox checklist format me dikhengi.")
             ]),
-            rp.buttons(rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DANGER))
+            tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))
         )
 
     def _sort_key(item):
@@ -374,7 +374,6 @@ def build_batch_requests_msg(page: int = 0):
     completed = sum(1 for b, _ in sorted_items if statuses.get(b) == "done")
     pending = total - completed
     pct = int((completed / total) * 100) if total > 0 else 0
-    pbar = render_progress_bar(completed, total if total > 0 else 1, length=10)
 
     PER_PAGE = 5
     total_pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
@@ -384,23 +383,21 @@ def build_batch_requests_msg(page: int = 0):
     page_items = sorted_items[start_idx:end_idx]
 
     body_elements = [
-        rp.heading("📋 Batch Demands & Task Checklist"),
-        rp.divider(),
-        rp.para(
-            ce("STATS", "📊"), " ", rp.bold("Task Progress: "),
-            rp.code(f"[{pbar}] {completed}/{total} ({pct}%)")
+        tp.heading("📋 Batch Demands & Task Checklist"),
+        tp.divider(),
+        tp.meter("Task Progress", pct),
+        tp.kv_table(
+            {"Total": str(total), "Pending": str(pending), "Uploaded": f"{completed} ({pct}%)"},
+            code_values=True,
         ),
-        rp.para(
-            rp.marked(f" 📦 Total: {total} | ⏳ Pending: {pending} | ✅ Uploaded: {completed} ")
-        ),
-        rp.divider(),
+        tp.divider(),
     ]
 
     for idx, (bname, uids) in enumerate(page_items, start=start_idx + 1):
         st = statuses.get(bname, "pending")
         is_done = (st == "done")
         badge = ce("CHECK", "✅") if is_done else ce("ALERT", "🔴")
-        status_tag = rp.marked(" [☑ Live] ") if is_done else rp.italic(" [☐ Pending] ")
+        status_tag = tp.marked(" [☑ Live] ") if is_done else tp.italic(" [☐ Pending] ")
 
         names = []
         user_db = DB.get("USER_DATA", {})
@@ -421,15 +418,15 @@ def build_batch_requests_msg(page: int = 0):
             user_str += f" (+{len(uids) - 2} more)"
 
         body_elements.append(
-            rp.para(
-                badge, " ", rp.bold(f"{idx}. {bname}"), "\n",
-                "   ↳ ", rp.bold(f"👥 Demand ({len(uids)}): "), user_str, " — ", status_tag
+            tp.para(
+                badge, " ", tp.bold(f"{idx}. {bname}"), "\n",
+                "   ↳ ", tp.bold(f"👥 Demand ({len(uids)}): "), user_str, " — ", status_tag
             )
         )
 
-    body_elements.append(rp.divider())
+    body_elements.append(tp.divider())
     body_elements.append(
-        rp.italic("💡 Niche button se 1-click me batch Live karein. Students ko auto-notification chali jayegi!")
+        tp.italic("💡 Niche button se 1-click me batch Live karein. Students ko auto-notification chali jayegi!")
     )
 
     btn_rows = []
@@ -441,24 +438,24 @@ def build_batch_requests_msg(page: int = 0):
         icon_txt = "Live:" if is_done else "Upload:"
         short_name = (bname[:26] + "..") if len(bname) > 28 else bname
         label = f"{item_global_idx + 1}. {check_icon} {icon_txt} {short_name} ({len(uids)})"
-        style = rp.Style.SUCCESS if is_done else rp.Style.DEFAULT
-        btn_rows.append(rp.buttons(rp.btn(label, f"breq_t_{item_global_idx}_{page}", style=style)))
+        style = tp.Style.SUCCESS if is_done else tp.Style.DEFAULT
+        btn_rows.append(tp.buttons(tp.btn(label, f"breq_t_{item_global_idx}_{page}", style=style)))
 
     nav_buttons = []
     if page > 0:
-        nav_buttons.append(rp.btn("◀ Prev", f"breq_p_{page - 1}", style=rp.Style.DEFAULT))
-    nav_buttons.append(rp.btn(f"📄 {page + 1}/{total_pages}", f"breq_p_{page}", style=rp.Style.DEFAULT))
+        nav_buttons.append(tp.btn("◀ Prev", f"breq_p_{page - 1}", style=tp.Style.DEFAULT))
+    nav_buttons.append(tp.btn(f"📄 {page + 1}/{total_pages}", f"breq_p_{page}", style=tp.Style.DEFAULT))
     if page < total_pages - 1:
-        nav_buttons.append(rp.btn("Next ▶", f"breq_p_{page + 1}", style=rp.Style.DEFAULT))
+        nav_buttons.append(tp.btn("Next ▶", f"breq_p_{page + 1}", style=tp.Style.DEFAULT))
 
-    btn_rows.append(rp.buttons(*nav_buttons))
-    btn_rows.append(rp.buttons(
-        rp.btn("🔄 Refresh", f"breq_p_{page}", style=rp.Style.DEFAULT),
-        rp.btn("🗑️ Delete Mode", f"breq_delm_{page}", style=rp.Style.DANGER),
-        rp.btn("🔙 Back to Terminal", "dash_home", style=rp.Style.DEFAULT)
+    btn_rows.append(tp.buttons(*nav_buttons))
+    btn_rows.append(tp.buttons(
+        tp.btn("🔄 Refresh", f"breq_p_{page}", style=tp.Style.DEFAULT),
+        tp.btn("🗑️ Delete Mode", f"breq_delm_{page}", style=tp.Style.DANGER),
+        tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DEFAULT)
     ))
 
-    return rp.message(*body_elements, *btn_rows)
+    return tp.message(*body_elements, *btn_rows)
 
 
 async def cmd_batchrequests(client: Client, message: Message):
@@ -1093,21 +1090,21 @@ def build_addbatch_category_msg(uid: int = None):
     cat_rows = []
     row = []
     for i, cat in enumerate(categories):
-        row.append(rp.btn(f"📁 {cat}", f"wcat_{i}", style=rp.Style.DEFAULT))
+        row.append(tp.btn(f"📁 {cat}", f"wcat_{i}", style=tp.Style.DEFAULT))
         if len(row) == 2:
-            cat_rows.append(rp.buttons(*row))
+            cat_rows.append(tp.buttons(*row))
             row = []
     if row:
-        cat_rows.append(rp.buttons(*row))
+        cat_rows.append(tp.buttons(*row))
 
-    return rp.message(
-        rp.heading("➕ Add Batch Wizard"),
-        rp.para("Naya batch catalog me add karne ke liye pehle uski ", rp.bold("Category"), " chunein:"),
-        rp.divider(),
+    return tp.message(
+        tp.heading("➕ Add Batch Wizard"),
+        tp.para("Naya batch catalog me add karne ke liye pehle uski ", tp.bold("Category"), " chunein:"),
+        tp.divider(),
         *cat_rows,
-        rp.divider(),
-        rp.buttons(
-            rp.btn("❌ Cancel / Back", "wiz_cancel", style=rp.Style.DANGER)
+        tp.divider(),
+        tp.buttons(
+            tp.btn("❌ Cancel / Back", "wiz_cancel", style=tp.Style.DANGER)
         )
     )
 
@@ -1127,9 +1124,9 @@ async def cmd_addbatch_start(client: Client, message: Message, user_id: int = No
     
     msg = build_addbatch_category_msg(uid)
     if callback_query and callback_query.message:
-        await rp.edit(client, callback_query.message.chat.id, callback_query.message.id, msg)
+        await tp.edit(client, callback_query.message.chat.id, callback_query.message.id, msg)
     else:
-        await rp.send(client, message.chat.id, msg)
+        await tp.send(client, message.chat.id, msg)
 
 
 async def cmd_batches(client: Client, message: Message):
@@ -1387,18 +1384,18 @@ def build_student_batch_demands_msg(user_id: int, bot_username: str = "H4R_Conta
     total = len(active_demands)
 
     if total == 0:
-        return rp.message(
-            rp.heading("🗳️ Batch Demands & Voting Campaign"),
-            rp.divider(),
-            rp.expandable_quote([
-                rp.bold("ℹ️ No Active Demands Right Now:\n\n"),
+        return tp.message(
+            tp.heading("🗳️ Batch Demands & Voting Campaign"),
+            tp.divider(),
+            tp.expandable_quote([
+                tp.bold("ℹ️ No Active Demands Right Now:\n\n"),
                 "Abhi koi pending batch demand list me nahi hai. Aap pehle student ban kar naye batch ki demand submit karein!\n",
-                f"Jaise hi kisi batch ko ", rp.bold(f"{target_votes} Votes"), " milenge, use sabse pehle channel me upload kiya jayega! 🚀"
+                f"Jaise hi kisi batch ko ", tp.bold(f"{target_votes} Votes"), " milenge, use sabse pehle channel me upload kiya jayega! 🚀"
             ]),
-            rp.divider(),
-            rp.buttons(
-                rp.btn("➕ Request New Batch", "req_batch_btn", style=rp.Style.SUCCESS),
-                rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
+            tp.divider(),
+            tp.buttons(
+                tp.btn("➕ Request New Batch", "req_batch_btn", style=tp.Style.SUCCESS),
+                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
             )
         )
 
@@ -1415,14 +1412,14 @@ def build_student_batch_demands_msg(user_id: int, bot_username: str = "H4R_Conta
     page_items = active_demands[start_idx:end_idx]
 
     body_elements = [
-        rp.heading("🗳️ Batch Demands & Voting Campaign"),
-        rp.divider(),
-        rp.para(
-            "📢 ", rp.bold("Target: "), f"Har batch ko upload hone ke liye ", rp.bold(f"{target_votes} Votes"), " chahiye!\n",
-            rp.italic("Apne manpasand batch ko vote karein aur link apne college groups me share karke votes badhayein.")
+        tp.heading("🗳️ Batch Demands & Voting Campaign"),
+        tp.divider(),
+        tp.para(
+            "📢 ", tp.bold("Target: "), f"Har batch ko upload hone ke liye ", tp.bold(f"{target_votes} Votes"), " chahiye!\n",
+            tp.italic("Apne manpasand batch ko vote karein aur link apne college groups me share karke votes badhayein.")
         ),
-        rp.marked(f" 📦 Active Demands: {total} | 🎯 Target: {target_votes} Votes | 📄 Page {page + 1}/{total_pages} "),
-        rp.divider(),
+        tp.marked(f" 📦 Active Demands: {total} | 🎯 Target: {target_votes} Votes | 📄 Page {page + 1}/{total_pages} "),
+        tp.divider(),
     ]
 
     action_buttons = []
@@ -1430,50 +1427,48 @@ def build_student_batch_demands_msg(user_id: int, bot_username: str = "H4R_Conta
         global_idx = start_idx + rel_idx + 1
         voters_count = len(uids)
         pct = min(100, int((voters_count / target_votes) * 100))
-        pbar = render_progress_bar(voters_count, target_votes, length=8)
         has_voted = user_id in uids
-        voted_badge = "✅ Voted" if has_voted else "🗳️ Vote"
         
         deep_link = f"https://t.me/{bot_username}?start=demand_{global_idx}"
         needed = max(0, target_votes - voters_count)
         share_text = f"🔥 Bhaiyon, '{bname}' batch ke liye bas {needed} votes baaki hain! Is link pe click karke vote karo taaki jaldi upload ho: {deep_link}"
         share_url = f"https://t.me/share/url?url={urllib.parse.quote(deep_link)}&text={urllib.parse.quote(share_text)}"
 
+        body_elements.append(tp.meter(f"{global_idx}. {bname}", pct))
         body_elements.append(
-            rp.para(
-                rp.bold(f"{global_idx}. {bname}\n"),
-                rp.code(f"[{pbar}] {voters_count}/{target_votes} Votes ({pct}%)"),
-                f" — ", rp.bold("Goal Reached! 🚀" if voters_count >= target_votes else f"{needed} more needed")
+            tp.para(
+                "   ↳ ", tp.code(f"{voters_count}/{target_votes} Votes"), " — ",
+                tp.bold("Goal Reached! 🚀" if voters_count >= target_votes else f"{needed} more needed"),
             )
         )
 
         row = []
         if not has_voted:
-            row.append(rp.btn(f"🗳️ Vote #{global_idx}", f"votedmd_{global_idx}", style=rp.Style.SUCCESS))
+            row.append(tp.btn(f"🗳️ Vote #{global_idx}", f"votedmd_{global_idx}", style=tp.Style.SUCCESS))
         else:
-            row.append(rp.btn(f"✅ Voted ({voters_count})", f"votedmd_{global_idx}", style=rp.Style.PRIMARY))
+            row.append(tp.btn(f"✅ Voted ({voters_count})", f"votedmd_{global_idx}", style=tp.Style.PRIMARY))
         
-        row.append(rp.url_btn(f"📤 Share #{global_idx}", share_url, style=rp.Style.LINK))
-        action_buttons.append(rp.buttons(*row))
+        row.append(tp.url_btn(f"📤 Share #{global_idx}", share_url, style=tp.Style.DEFAULT))
+        action_buttons.append(tp.buttons(*row))
 
     nav_btns = []
     if page > 0:
-        nav_btns.append(rp.btn("⬅️ Prev", f"demands_page_{page - 1}", style=rp.Style.DEFAULT))
+        nav_btns.append(tp.btn("⬅️ Prev", f"demands_page_{page - 1}", style=tp.Style.DEFAULT))
     if page < total_pages - 1:
-        nav_btns.append(rp.btn("Next ➡️", f"demands_page_{page + 1}", style=rp.Style.DEFAULT))
+        nav_btns.append(tp.btn("Next ➡️", f"demands_page_{page + 1}", style=tp.Style.PRIMARY))
 
-    body_elements.append(rp.divider())
+    body_elements.append(tp.divider())
     body_elements.extend(action_buttons)
     if nav_btns:
-        body_elements.append(rp.buttons(*nav_btns))
+        body_elements.append(tp.buttons(*nav_btns))
 
     body_elements.append(
-        rp.buttons(
-            rp.btn("➕ Request New Batch", "req_batch_btn", style=rp.Style.SUCCESS),
-            rp.btn("🏠 Main Menu", "u_main", style=rp.Style.DANGER)
+        tp.buttons(
+            tp.btn("➕ Request New Batch", "req_batch_btn", style=tp.Style.SUCCESS),
+            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
         )
     )
-    return rp.message(*body_elements)
+    return tp.message(*body_elements)
 
 
 async def cast_batch_demand_vote(client: Client, user_id: int, bname: str):
@@ -1516,7 +1511,7 @@ async def cmd_demands(client: Client, message: Message):
     bot_info = getattr(client, "me", None)
     bot_uname = bot_info.username if bot_info and bot_info.username else "H4R_Contact_bot"
     msg = build_student_batch_demands_msg(message.from_user.id, bot_uname, page=0)
-    await rp.send(client, message.chat.id, msg)
+    await tp.send(client, message.chat.id, msg)
 
 
 
