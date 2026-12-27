@@ -363,6 +363,10 @@ async def _run_pyrogram_engine():
         "delgroup": H.cmd_del_group, "delsupergroup": H.cmd_del_group, "groups": H.cmd_del_group, "supergroups": H.cmd_del_group,
         "topicarrange": H.cmd_topicarrange, "topicarranger": H.cmd_topicarrange,
         "giveaway": H.cmd_giveaway, "demands": H.cmd_demands, "batchdemands": H.cmd_demands,
+        "ai": H.cmd_ai, "tutor": H.cmd_ai, "doubt": H.cmd_ai,
+        "quickquiz": H.cmd_quickquiz, "livequiz": H.cmd_quickquiz,
+        "createpoll": H.cmd_createpoll, "poll": H.cmd_createpoll,
+        "tempmsg": H.cmd_tempmsg, "setgeminikey": H.cmd_set_gemini_key,
         "help": H.cmd_start, "menu": H.cmd_start,
     }
 
@@ -478,6 +482,7 @@ async def _run_pyrogram_engine():
         if config.can_bypass_maintenance(uid):
             return
 
+        H.AI_TUTOR_ACTIVE.discard(uid)
         is_priv = (message.chat.type == ChatType.PRIVATE)
         if is_priv:
             await H.send_maintenance_notice(client, message, is_group=False)

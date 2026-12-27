@@ -81,11 +81,14 @@ async def general_callback(client: Client, q: CallbackQuery):
     if uid in DB.get("BLOCKED_USERS", []) or str(uid) in DB.get("BLOCKED_USERS", []):
         return await q.answer("🚫 You are blocked by the admin.", show_alert=True)
     try:
+        from .ai_studio import AI_TUTOR_ACTIVE, handle_ai_studio_callback
+
         # Strict Global Maintenance Mode Gate (Native Modal Pop-Up on ANY button press)
         if config.is_maintenance_active() and not config.can_bypass_maintenance(uid):
             USER_FLOW_STATE.pop(uid, None)
             ADMIN_WIZARD.pop(uid, None)
             BROADCAST_STATE.pop(uid, None)
+            AI_TUTOR_ACTIVE.discard(uid)
             return await q.answer(MAINTENANCE_POPUP_TEXT, show_alert=True)
 
         if data == "maint_status_check":
@@ -94,8 +97,10 @@ async def general_callback(client: Client, q: CallbackQuery):
 
         if data.startswith("wiz_") or data.startswith("wcat_"):
             return await wizard_callback(client, q)
-        if data.startswith("bc_") or data.startswith("post_ttl_"):
+        if data.startswith("bcs_") or (data.startswith("bc_") and not data.startswith("bc_giveaway_")) or data.startswith("post_ttl_"):
             return await broadcast_callback(client, q)
+        if await handle_ai_studio_callback(client, q):
+            return
         if data == "role_selector":
             if not is_admin(uid):
                 return await q.answer("  Access Denied!", show_alert=True)
@@ -808,10 +813,10 @@ async def general_callback(client: Client, q: CallbackQuery):
             await cmd_delcat(client, q.message)
         elif data == "act_broadcast":
             await q.answer()
-            await cmd_broadcast_start(client, q.message)
+            await cmd_broadcast_start(client, q.message, user_id=uid)
         elif data == "act_post":
             await q.answer()
-            await cmd_post_start(client, q.message)
+            await cmd_post_start(client, q.message, user_id=uid)
 
         # --- TERMS AND CONDITIONS & REFERRAL PROCESSOR ---
         elif data == "accept_tnc":
@@ -844,6 +849,7 @@ async def general_callback(client: Client, q: CallbackQuery):
 
         elif data == "u_main":
             await q.answer()
+            AI_TUTOR_ACTIVE.discard(uid)
             await show_user_menu_cb(client, q)
 
         # =====================================================================
@@ -995,6 +1001,7 @@ async def general_callback(client: Client, q: CallbackQuery):
         elif data == "cancel_user_flow":
             await q.answer("Cancelled")
             USER_FLOW_STATE.pop(uid, None)
+            AI_TUTOR_ACTIVE.discard(uid)
             await show_user_menu_cb(client, q)
 
         # =====================================================================
@@ -1817,7 +1824,9 @@ async def general_callback(client: Client, q: CallbackQuery):
         # --- BATCH LISTING (FREE, PAID, SPECIAL) ---
         elif data.startswith("listcat_"):
             parts = data.split("_")
-            cat_idx, b_type, page = int(parts[1]), parts[2], int(parts[3])
+            cat_idx = int(parts[1])
+            b_type = parts[2]
+            page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
 
             if b_type == "free" and DB.get("FREE_LOCKED", False):
                 return await q.answer("Sorry, but at this moment the free batch is locked. When it will unlock I will inform you.", show_alert=True)
@@ -1830,6 +1839,17 @@ async def general_callback(client: Client, q: CallbackQuery):
                 return await show_tnc_menu_cb(client, q)
 
             cat_name = DB.get("CATEGORIES", DEFAULT_CATEGORIES)[cat_idx]
+            tier_tab_row = tp.tab_bar(
+                [
+                    tp.TabItem("free", "Free", "🆓"),
+                    tp.TabItem("paid", "Paid", "💎"),
+                    tp.TabItem("special", "Special", "✨"),
+                ],
+                active_id=b_type,
+                prefix=f"listcat_{cat_idx}_",
+            )
+            crumbs = tp.breadcrumbs("🏠 Hub", "All Batches", str(cat_name), b_type.title())
+
             if b_type == "free":
                 source_dict = DB.get("FREE_CHANNELS", {})
                 prefix, btn_style = "⚡", tp.Style.SUCCESS
@@ -1856,12 +1876,16 @@ async def general_callback(client: Client, q: CallbackQuery):
             if not filtered_batches:
                 empty_msg = tp.card(
                     f"📂 {cat_name} ({b_type.title()})",
-                    blocks=[tp.callout(f"Is category ({cat_name}) me abhi koi {b_type.title()} Batch nahi hai.", kind="warn")],
+                    blocks=[
+                        crumbs,
+                        tp.callout(f"Is category ({cat_name}) me abhi koi {b_type.title()} Batch nahi hai.", kind="warn"),
+                    ],
                     buttons_rows=[
+                        tier_tab_row,
                         tp.buttons(
                             tp.btn("🔙 Back", f"showcat_{cat_idx}", style=tp.Style.DANGER),
                             tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
-                        )
+                        ),
                     ],
                 )
                 return await tp.safe_edit(client, q.message.chat.id, q.message.id, empty_msg)
@@ -1892,6 +1916,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             if nav_btns:
                 batch_rows.append(tp.buttons(*nav_btns))
 
+            batch_rows.append(tier_tab_row)
             batch_rows.append(tp.buttons(
                 tp.btn("📂 Category Menu", f"showcat_{cat_idx}", style=tp.Style.DANGER),
                 tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
@@ -1899,7 +1924,10 @@ async def general_callback(client: Client, q: CallbackQuery):
 
             list_msg = tp.card(
                 f"📂 {cat_name} ({b_type.title()})",
-                blocks=[tp.callout("Niche diye gaye kisi bhi batch par click karein:", kind="info")],
+                blocks=[
+                    crumbs,
+                    tp.callout("Niche diye gaye kisi bhi batch par click karein ya tab switch karein:", kind="info"),
+                ],
                 buttons_rows=batch_rows,
             )
             await tp.safe_edit(client, q.message.chat.id, q.message.id, list_msg)
@@ -2034,8 +2062,31 @@ async def general_callback(client: Client, q: CallbackQuery):
                         tp.buttons(tp.btn("🔗 Share Batch with Friends", f"share_btn_{cid}", style=tp.Style.PRIMARY)),
                     ],
                 )
-                sent_msg = await tp.send(client, uid, link_card)
-                await schedule_delete(client, sent_msg, delay=60)
+                expired_card = tp.card(
+                    "⌛ Invite Link Expired",
+                    blocks=[
+                        tp.callout(
+                            f"Security ke liye {bname} ka invite link 60 seconds baad expire ho gaya hai.",
+                            kind="warn",
+                        )
+                    ],
+                    buttons_rows=[
+                        tp.buttons(tp.btn("🔄 Re-Generate Link", f"get_f_{cid}", style=tp.Style.PRIMARY)),
+                        tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+                    ],
+                )
+                try:
+                    await tp.send_temp(
+                        client,
+                        uid,
+                        link_card,
+                        ttl=60.0,
+                        on_expire="edit",
+                        expired_msg=expired_card,
+                    )
+                except Exception:
+                    sent_msg = await tp.send(client, uid, link_card)
+                    await schedule_delete(client, sent_msg, delay=60)
                 await q.answer("Sent to DM")
             except Exception as e:
                 await q.answer(f"Bot Error: {e}", show_alert=True)
@@ -2084,6 +2135,8 @@ async def general_callback(client: Client, q: CallbackQuery):
             bname = DB.get("ALL_CHATS", {}).get(cid) or DB.get("PAID_CHANNELS", {}).get(cid) or f"Paid Batch {cid}"
             bcat = DB.get("BATCH_CATEGORIES", {}).get(str(cid), "Premium Batches")
             price = DB.get("BATCH_PRICES", {}).get(str(cid), "Affordable / Contact Admin")
+            price_match = re.search(r"\d+(?:\.\d+)?", str(price))
+            fee_display = tp.price(price_match.group(0), currency="₹") if price_match else str(price)
 
             paid_card = tp.card(
                 "👑 PREMIUM / PAID BATCH",
@@ -2092,7 +2145,8 @@ async def general_callback(client: Client, q: CallbackQuery):
                         {
                             "Batch Name": str(bname),
                             "Category": str(bcat),
-                            "Fee / Price": str(price),
+                            "Fee / Price": fee_display,
+                            "Student Rating": tp.rating(4.9),
                             "Tier": tp.badge("PREMIUM", "pro"),
                         },
                     ),

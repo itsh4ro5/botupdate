@@ -690,6 +690,9 @@ async def cmd_stats(client: Client, message: Message):
     special_cnt = len(DB.get("SPECIAL_CHANNELS", {}))
     blocked_cnt = len(DB.get("BLOCKED_USERS", []))
     testers_cnt = len(DB.get("TESTER_IDS", []))
+    live_polls_cnt = len(DB.get("LIVE_POLLS", {}))
+    from .ai_studio import has_gemini_api_key
+    ai_status = tp.badge("GEMINI STREAMING", "live") if has_gemini_api_key() else tp.badge("SMART LOCAL", "info")
 
     stats_card = tp.card(
         "📊 System Telemetry & Live Statistics",
@@ -709,6 +712,8 @@ async def cmd_stats(client: Client, message: Message):
                 {
                     "Storage": "MongoDB ☁️" if MONGO_URL else "Local JSON 💾",
                     "Maintenance Mode": tp.badge("ON", "danger") if DB.get("MAINTENANCE_MODE", False) else tp.badge("LIVE", "live"),
+                    "AI Tutor Engine": ai_status,
+                    "Live Polls": str(live_polls_cnt),
                     "New User Entry": tp.badge("LOCKED", "warn") if not DB.get("NEW_USERS_ALLOWED", True) else tp.badge("OPEN", "ok"),
                     "Free / Paid Lock": f"{'🔒' if DB.get('FREE_LOCKED') else '🔓'} / {'🔒' if DB.get('PAID_LOCKED') else '🔓'}",
                     "Test Bot / Testers": f"{'🔒' if DB.get('TEST_BOT_LOCKED') else '🔓'} ({testers_cnt} testers)",
@@ -719,6 +724,8 @@ async def cmd_stats(client: Client, message: Message):
             [
                 tp.btn("⚙️ Owner Terminal", "dash_home", style=tp.Style.PRIMARY),
                 tp.btn("🔒 Security & Locks", "dash_locks", style=tp.Style.SUCCESS),
+                tp.btn("🤖 Test AI Mode", "menu_ai_tutor", style=tp.Style.PRIMARY),
+                tp.btn("🧠 Live Quick Quiz", "menu_quick_quiz", style=tp.Style.DEFAULT),
             ],
             cols=2,
         ),
@@ -734,6 +741,8 @@ async def cmd_cancel(client: Client, message: Message):
         del BROADCAST_STATE[uid]
     if uid in ADMIN_WIZARD:
         del ADMIN_WIZARD[uid]
+    from .ai_studio import AI_TUTOR_ACTIVE
+    AI_TUTOR_ACTIVE.discard(uid)
     await message.reply_text("  Cancelled")
 
 

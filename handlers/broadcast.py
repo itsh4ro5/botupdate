@@ -60,33 +60,283 @@ logger = logging.getLogger(__name__)
 from .common import *
 from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 
-async def cmd_broadcast_start(client: Client, message: Message):
-    if not message.from_user:
-        return
-    BROADCAST_STATE[message.from_user.id] = {"type": "broadcast", "step": "wait_msg"}
-    guide_card = tp.card(
-        "📢 Super Broadcast Engine",
-        subtitle="TelePyro+ Multi-User Delivery Studio",
-        blocks=[
-            tp.para("Ab aap jo message bhejenge wo bot ke sabhi users ko deliver kiya jayega."),
-            tp.callout(
-                "• Colored Box: message me `diff` code block use karein (+ green, ! orange).\n"
-                "• Expandable Quote: <blockquote expandable>Details</blockquote> use karein.\n"
-                "• Media Supported: Photo, video, document ya text kuch bhi bhej sakte hain!",
-                title="Pro Tips for Modern Styling",
-                kind="tip",
-            ),
-            tp.para("👉 ", tp.bold("Kripya apna broadcast message yahan bhejein:")),
+_BROADCAST_CANCEL_EVENTS: dict[int, asyncio.Event] = {}
+
+_BC_AUDIENCE_OPTIONS = [
+    ("all", "🌐 All Students"),
+    ("vip", "👑 VIP Only"),
+    ("normal", "👤 Normal Students"),
+    ("free_locked", "🔒 Non-Unlocked Free Tier"),
+]
+
+_BC_TTL_OPTIONS = [
+    (0, "♾️ Permanent"),
+    (60, "⏱️ 60s Ephemeral"),
+    (1800, "⏳ 30 Mins"),
+    (3600, "🕐 1 Hour"),
+    (21600, "🕒 6 Hours"),
+    (86400, "📅 24 Hours"),
+]
+
+_BC_EFFECT_OPTIONS = [
+    ("auto", "✨ Auto Celebration", "🎉"),
+    ("fire", "🔥 Fire Boost", "🔥"),
+    ("heart", "❤️ Appreciation", "❤️"),
+    ("thumbs", "👍 Like Effect", "👍"),
+    ("off", "🚫 No Effect", None),
+]
+
+
+def _resolve_broadcast_targets(audience: str = "all") -> list[int]:
+    """Resolve unique integer user IDs filtered by Broadcast Studio v2 audience."""
+    targets: list[int] = []
+    seen: set[int] = set()
+    blocked_set = {str(x) for x in DB.get("BLOCKED_USERS", [])}
+    for raw_uid, udata in DB.get("USER_DATA", {}).items():
+        if not str(raw_uid).lstrip("-").isdigit():
+            continue
+        uid_int = int(raw_uid)
+        if uid_int in seen or str(uid_int) in blocked_set:
+            continue
+        tier = (udata or {}).get("tier", "normal")
+        if audience == "vip" and tier != "vip":
+            continue
+        if audience == "normal" and tier == "vip":
+            continue
+        if audience == "free_locked" and (udata or {}).get("free_unlocked", False):
+            continue
+        seen.add(uid_int)
+        targets.append(uid_int)
+    return targets
+
+
+def _cycle_option(options: list[tuple], current):
+    for i, opt in enumerate(options):
+        if opt[0] == current:
+            return options[(i + 1) % len(options)]
+    return options[0]
+
+
+def _opt_label(options: list[tuple], current) -> str:
+    for opt in options:
+        if opt[0] == current:
+            return opt[1]
+    return options[0][1]
+
+
+def _build_preset_rich_msg(mode: str, raw_text: str):
+    """Build a TelePyro+ campaign card from '|' delimited admin input."""
+    parts = [p.strip() for p in (raw_text or "").split("|")]
+    if mode == "promo":
+        title = parts[0] or "🔥 Special Study Offer"
+        desc = parts[1] if len(parts) > 1 and parts[1] else "Limited-time batch unlock & bonus study rewards live now!"
+        new_p = parts[2] if len(parts) > 2 and parts[2] else None
+        old_p = parts[3] if len(parts) > 3 and parts[3] else None
+        coupon = parts[4].upper() if len(parts) > 4 and parts[4] else None
+        hrs = int(parts[5]) if len(parts) > 5 and parts[5].isdigit() else 24
+        return tp.promo_card(
+            title,
+            desc,
+            new_price=new_p,
+            old_price=old_p,
+            ends_at=timedelta(hours=hrs) if hrs > 0 else None,
+            coupon=coupon,
+            cta_buttons=[
+                tp.btn("🌟 Open Student Hub", "u_main", style=tp.Style.SUCCESS),
+                tp.btn("🎟️ Redeem Voucher", "redeem_voucher_btn", style=tp.Style.PRIMARY),
+            ],
+        )
+    if mode == "release":
+        version = parts[0] or "v2.0"
+        highlights = parts[1] if len(parts) > 1 and parts[1] else "Major speed, interactive UI & AI Tutor upgrades are now live!"
+        raw_changes = parts[2] if len(parts) > 2 else ""
+        changes = [c.strip() for c in raw_changes.split(";") if c.strip()]
+        return tp.release_card(
+            version,
+            highlights,
+            changes=changes,
+            cta_buttons=[
+                tp.btn("🚀 Explore Updates", "u_main", style=tp.Style.PRIMARY),
+                tp.btn("🤖 Try AI Tutor", "menu_ai_tutor", style=tp.Style.SUCCESS),
+            ],
+        )
+    if mode == "alert":
+        title = parts[0] or "⚠️ Important Bot Notice"
+        msg_text = parts[1] if len(parts) > 1 and parts[1] else raw_text
+        level = parts[2].lower() if len(parts) > 2 and parts[2].lower() in ("info", "warn", "danger") else "warn"
+        mins = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+        return tp.alert_card(
+            title,
+            msg_text,
+            level=level,
+            ends_at=timedelta(minutes=mins) if mins > 0 else None,
+            cta_buttons=[tp.btn("🏠 Main Menu", "u_main", style=tp.Style.PRIMARY)],
+        )
+    # digest
+    title = parts[0] or "📰 Daily Study Digest"
+    subtitle = parts[1] if len(parts) > 1 and parts[1] else "Curated Exam Updates & Active Batches"
+    sec_raw = parts[2] if len(parts) > 2 else raw_text
+    sections = []
+    for chunk in sec_raw.split(";"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        if ":" in chunk:
+            k, v = chunk.split(":", 1)
+            sections.append((k.strip(), v.strip()))
+        else:
+            sections.append(("📌 Update", chunk))
+    if not sections:
+        sections = [("📌 Highlights", subtitle)]
+    return tp.digest_card(
+        title,
+        sections,
+        subtitle=subtitle,
+        summary_stats={
+            "Students": str(len(DB.get("USER_DATA", {}))),
+            "Batches": str(len(DB.get("ALL_CHATS", {}))),
+        },
+        cta_buttons=[
+            tp.btn("🌐 All Batches", "all_batches_0", style=tp.Style.PRIMARY),
+            tp.btn("🧠 Quick Quiz", "menu_quick_quiz", style=tp.Style.SUCCESS),
         ],
     )
-    await send_card_reply(client, message, guide_card)
 
 
-async def cmd_post_start(client: Client, message: Message):
-    if not message.from_user:
+def _build_studio_home_card():
+    return tp.card(
+        "📡 Broadcast Studio v2 (TelePyro+)",
+        subtitle="Select a Smart Campaign Preset OR send any custom text/media directly",
+        blocks=[
+            tp.para(
+                "Aap direct koi bhi ",
+                tp.bold("text, photo, video, ya document"),
+                " yahan bhej sakte hain — ya niche se ek ",
+                tp.bold("Interactive Card Template"),
+                " chunein:",
+            ),
+            tp.callout(
+                "• Auto-Delete TTL Timer (60s se 24h tak self-destruct)\n"
+                "• Celebration Message Effects & Dry-Run Audience Preview\n"
+                "• Live Progress Bar with Instant Cancel & CSV Delivery Report",
+                title="Studio v2 Superpowers",
+                kind="tip",
+            ),
+        ],
+        buttons_rows=[
+            *tp.button_grid(
+                [
+                    tp.btn("🎯 Promo Offer Card", "bcs_mode_promo", style=tp.Style.SUCCESS),
+                    tp.btn("🚀 Release Notes Card", "bcs_mode_release", style=tp.Style.PRIMARY),
+                    tp.btn("⚠️ Alert / ETA Card", "bcs_mode_alert", style=tp.Style.DANGER),
+                    tp.btn("📰 Study Digest Card", "bcs_mode_digest", style=tp.Style.PRIMARY),
+                    tp.btn("📊 Live Poll / Quiz", "bcs_mode_poll", style=tp.Style.SUCCESS),
+                    tp.btn("❌ Cancel", "bc_no", style=tp.Style.DANGER),
+                ],
+                cols=2,
+            )
+        ],
+    )
+
+
+def _build_preflight_card(state: dict):
+    audience = state.get("audience", "all")
+    ttl = int(state.get("ttl", 0))
+    effect = state.get("effect", "auto")
+    mode = state.get("mode", "custom")
+    targets = _resolve_broadcast_targets(audience)
+    mode_labels = {
+        "custom": "📝 Custom Media / Message",
+        "promo": "🎯 Promo Offer Card",
+        "release": "🚀 Feature Release Card",
+        "alert": "⚠️ Alert / ETA Card",
+        "digest": "📰 Study Digest Card",
+    }
+    return tp.card(
+        "🛫 Broadcast Pre-Flight Configurator",
+        subtitle="Tune audience, self-destruct timer & celebration effects before launch",
+        blocks=[
+            tp.kv_table(
+                {
+                    "Template Mode": mode_labels.get(mode, mode.title()),
+                    "Audience": f"{_opt_label(_BC_AUDIENCE_OPTIONS, audience)} ({len(targets)} users)",
+                    "Self-Destruct": _opt_label(_BC_TTL_OPTIONS, ttl),
+                    "Message Effect": _opt_label(_BC_EFFECT_OPTIONS, effect),
+                },
+            ),
+            tp.callout(
+                "Tap buttons below to switch Audience / Auto-Delete / Effect, preview in DM, or run a safe Dry-Run!",
+                kind="info",
+            ),
+        ],
+        buttons_rows=[
+            tp.buttons(
+                tp.btn(f"👥 Audience: {_opt_label(_BC_AUDIENCE_OPTIONS, audience)}", "bcs_aud_cycle", style=tp.Style.PRIMARY),
+            ),
+            tp.buttons(
+                tp.btn(f"⏳ TTL: {_opt_label(_BC_TTL_OPTIONS, ttl)}", "bcs_ttl_cycle", style=tp.Style.DEFAULT),
+                tp.btn(f"✨ Effect: {_opt_label(_BC_EFFECT_OPTIONS, effect)}", "bcs_fx_cycle", style=tp.Style.DEFAULT),
+            ),
+            tp.buttons(
+                tp.btn("👁️ Preview", "bcs_preview", style=tp.Style.PRIMARY),
+                tp.btn("🧪 Dry Run", "bcs_dryrun", style=tp.Style.DEFAULT),
+            ),
+            tp.buttons(
+                tp.btn("🚀 Launch Broadcast", "bc_yes", style=tp.Style.SUCCESS),
+                tp.btn("❌ Cancel", "bc_no", style=tp.Style.DANGER),
+            ),
+        ],
+    )
+
+
+async def _resolve_broadcast_effect(client: Client, effect_mode: str):
+    if effect_mode == "off":
+        return None
+    emoji = None
+    for key, _, em in _BC_EFFECT_OPTIONS:
+        if key == effect_mode:
+            emoji = em
+            break
+    if not emoji:
+        return None
+    try:
+        return await tp.pick_effect(client, emoji)
+    except Exception:
+        return None
+
+
+async def cmd_broadcast_start(client: Client, message: Message, user_id: int | None = None):
+    uid = user_id or (message.from_user.id if message.from_user else None)
+    if not uid:
         return
-    BROADCAST_STATE[message.from_user.id] = {"type": "post", "step": "wait_msg"}
-    await message.reply_text("  Send message to post.")
+    ADMIN_WIZARD.pop(uid, None)
+    BROADCAST_STATE[uid] = {
+        "type": "broadcast",
+        "step": "wait_msg",
+        "mode": "custom",
+        "audience": "all",
+        "ttl": 0,
+        "effect": "auto",
+        "content": None,
+        "rich_msg": None,
+    }
+    await send_card_reply(client, message, _build_studio_home_card())
+
+
+async def cmd_post_start(client: Client, message: Message, user_id: int | None = None):
+    uid = user_id or (message.from_user.id if message.from_user else None)
+    if not uid:
+        return
+    ADMIN_WIZARD.pop(uid, None)
+    BROADCAST_STATE[uid] = {"type": "post", "step": "wait_msg"}
+    await send_card_reply(
+        client,
+        message,
+        tp.card(
+            "📣 Channel & Supergroup Post",
+            blocks=[tp.callout("Sabhi batch channels aur supergroups ke 📢 Announcements topic me publish karne ke liye post bhejein:", kind="info")],
+        ),
+    )
 
 
 async def get_batch_broadcast_kb(client: Client, cid: int, cname: str):
@@ -404,8 +654,24 @@ async def handle_broadcast_flow(client: Client, message: Message):
     if not message.from_user or message.from_user.id not in BROADCAST_STATE:
         return False
     state = BROADCAST_STATE[message.from_user.id]
+    if state["step"] == "wait_preset_input":
+        raw_txt = (message.text or message.caption or "").strip()
+        if not raw_txt:
+            await send_card_reply(
+                client,
+                message,
+                tp.card("⚠️ Empty Input", blocks=[tp.callout("Kripya template format ke hisaab se text bhejein.", kind="warn")]),
+            )
+            return True
+        state["rich_msg"] = _build_preset_rich_msg(state.get("mode", "promo"), raw_txt)
+        state["content"] = None
+        state["step"] = "confirm"
+        await send_card_reply(client, message, _build_preflight_card(state))
+        return True
+
     if state["step"] == "wait_msg":
         state["content"] = message
+        state["rich_msg"] = None
         state["step"] = "confirm"
         if state["type"] == "post":
             ttl_card = tp.card(
@@ -437,27 +703,131 @@ async def handle_broadcast_flow(client: Client, message: Message):
             await send_card_reply(client, message, ttl_card)
             return True
         else:
-            confirm_bc = tp.confirm_card(
-                "📢 Broadcast Confirmation",
-                "Kya aap sach me yeh message bot ke sabhi users ko broadcast karna chahte hain?",
-                confirm_data="bc_yes",
-                cancel_data="bc_no",
-                confirm_label="🚀 Send Broadcast Now",
-                cancel_label="❌ Cancel Broadcast",
-                danger=False,
-            )
-            await send_card_reply(client, message, confirm_bc)
+            await send_card_reply(client, message, _build_preflight_card(state))
             return True
     return False
 
 
 async def broadcast_callback(client: Client, q: CallbackQuery):
     uid = q.from_user.id
+    if q.data == "bcs_cancel":
+        ev = _BROADCAST_CANCEL_EVENTS.get(uid)
+        if ev:
+            ev.set()
+            return await q.answer("🛑 Stopping broadcast cleanly...", show_alert=True)
+        return await q.answer("No active broadcast to cancel.")
+
     if uid not in BROADCAST_STATE:
         return await q.answer("Expired")
+    state = BROADCAST_STATE[uid]
+
     if q.data == "bc_no":
         del BROADCAST_STATE[uid]
-        return await q.edit_message_text("❌ Action Cancelled.")
+        return await tp.safe_edit(
+            client,
+            q.message.chat.id,
+            q.message.id,
+            tp.card("❌ Action Cancelled", blocks=[tp.callout("Broadcast / Post studio session closed.", kind="info")]),
+        )
+
+    if q.data.startswith("bcs_mode_"):
+        mode = q.data.replace("bcs_mode_", "", 1)
+        if mode == "poll":
+            await q.answer()
+            BROADCAST_STATE.pop(uid, None)
+            return await tp.safe_edit(
+                client,
+                q.message.chat.id,
+                q.message.id,
+                tp.card(
+                    "📊 Live Poll & Quiz Broadcaster",
+                    blocks=[
+                        tp.callout(
+                            "Seedha command chalayein aur instant interactive Poll Card + Broadcast button payein:\n\n"
+                            "/createpoll Aaj konsa subject revise karein? | Polity | Science | Current Affairs | PYQs",
+                            title="One-Line Command",
+                            kind="tip",
+                        )
+                    ],
+                    buttons_rows=[tp.buttons(tp.btn("🔙 Back to Studio", "dash_comms", style=tp.Style.DANGER))],
+                ),
+            )
+        prompts = {
+            "promo": "Title | Description | NewPrice | OldPrice | Coupon | Hours\nExample:\nSSC JE Maha Offer | Complete Non-Tech + Civil Notes | 199 | 499 | SSC50 | 24",
+            "release": "Version | Highlights | Feature 1 ; Feature 2 ; Feature 3\nExample:\nv2.5 | AI Doubt Solver & Live Quiz Live! | Live Streaming AI ; Auto-Delete Invites ; Instant Polls",
+            "alert": "Title | Message | level(info/warn/danger) | ETA_Minutes\nExample:\nServer Maintenance | Bot 15 min baad restart hoga | warn | 15",
+            "digest": "Title | Subtitle | Section1: Summary1 ; Section2: Summary2\nExample:\nWeekly Exam Digest | Top Highlights | Polity: Art 315 Notes Added ; Vacancy: RRB JE 2026 Live",
+        }
+        state["mode"] = mode
+        state["step"] = "wait_preset_input"
+        await q.answer()
+        return await tp.safe_edit(
+            client,
+            q.message.chat.id,
+            q.message.id,
+            tp.card(
+                f"✍️ Enter Details for {mode.title()} Card",
+                blocks=[
+                    tp.callout(prompts.get(mode, "Title | Message"), title="Format Guide", kind="info"),
+                    tp.para("Ab upar diye format me apna message type karke bhejein:"),
+                ],
+                buttons_rows=[tp.buttons(tp.btn("❌ Cancel", "bc_no", style=tp.Style.DANGER))],
+            ),
+        )
+
+    if q.data == "bcs_aud_cycle":
+        state["audience"] = _cycle_option(_BC_AUDIENCE_OPTIONS, state.get("audience", "all"))[0]
+        await q.answer("👥 Audience updated")
+        return await tp.safe_edit(client, q.message.chat.id, q.message.id, _build_preflight_card(state))
+
+    if q.data == "bcs_ttl_cycle":
+        state["ttl"] = _cycle_option(_BC_TTL_OPTIONS, int(state.get("ttl", 0)))[0]
+        await q.answer("⏳ Self-Destruct timer updated")
+        return await tp.safe_edit(client, q.message.chat.id, q.message.id, _build_preflight_card(state))
+
+    if q.data == "bcs_fx_cycle":
+        state["effect"] = _cycle_option(_BC_EFFECT_OPTIONS, state.get("effect", "auto"))[0]
+        await q.answer("✨ Message Effect updated")
+        return await tp.safe_edit(client, q.message.chat.id, q.message.id, _build_preflight_card(state))
+
+    if q.data == "bcs_preview":
+        await q.answer("👁️ Preview sent to DM!")
+        eff_obj = await _resolve_broadcast_effect(client, state.get("effect", "auto"))
+        eff_id = getattr(eff_obj, "id", None) if eff_obj else None
+        if state.get("rich_msg") is not None:
+            send_kw = {"effect_id": eff_id} if eff_id else {}
+            try:
+                await tp.send(client, q.message.chat.id, state["rich_msg"], **send_kw)
+            except Exception:
+                await tp.send(client, q.message.chat.id, state["rich_msg"])
+        elif state.get("content") is not None:
+            try:
+                await client.copy_message(
+                    q.message.chat.id, uid, state["content"].id, **({"effect_id": eff_id} if eff_id else {})
+                )
+            except Exception:
+                await client.copy_message(q.message.chat.id, uid, state["content"].id)
+        return
+
+    if q.data == "bcs_dryrun":
+        await q.answer("🧪 Running Dry-Run...")
+        targets = _resolve_broadcast_targets(state.get("audience", "all"))
+        sample_msg = state.get("rich_msg") or tp.card("📝 Custom Message Dry-Run", blocks=[tp.para("Custom copied message ready.")])
+        dry_report = await tp.broadcast(client, targets, sample_msg, dry_run=True)
+        dry_card = dry_report.to_card(
+            title="🧪 Dry-Run Simulation Report",
+            footer_text="Zero actual messages were sent — tap Launch Broadcast when ready!",
+        )
+        dry_card = tp.patch_message(
+            dry_card,
+            replace_buttons=[
+                tp.buttons(
+                    tp.btn("🚀 Launch Broadcast", "bc_yes", style=tp.Style.SUCCESS),
+                    tp.btn("❌ Cancel", "bc_no", style=tp.Style.DANGER),
+                )
+            ],
+        )
+        return await tp.safe_edit(client, q.message.chat.id, q.message.id, dry_card)
 
     # ---------------------------------------------------------
     # DYNAMIC AUTO-DELETE CHANNELS & SUPERGROUPS POST FLOW
@@ -573,106 +943,212 @@ async def broadcast_callback(client: Client, q: CallbackQuery):
         return
 
     # ---------------------------------------------------------
-    # USER BROADCAST FLOW
+    # USER BROADCAST FLOW (BROADCAST STUDIO v2)
     # ---------------------------------------------------------
     if q.data == "bc_yes":
-        await q.answer()
-        await q.edit_message_text("⏳ **Processing Broadcast...**")
-        
-        count = 0
-        blocked_count = 0
-        is_user_broadcast = BROADCAST_STATE[uid]["type"] == "broadcast"
-        blocked_to_kick = []
+        await q.answer("🚀 Launching Broadcast...")
+        is_user_broadcast = state.get("type", "broadcast") == "broadcast"
+        audience = state.get("audience", "all")
+        ttl_secs = int(state.get("ttl", 0))
+        eff_obj = await _resolve_broadcast_effect(client, state.get("effect", "auto"))
+        eff_id = getattr(eff_obj, "id", None) if eff_obj else None
+        rich_msg = state.get("rich_msg")
+        raw_content = state.get("content")
 
-        targets = (
-            list(DB.get("USER_DATA", {}).keys())
-            if is_user_broadcast
-            else list(DB.get("FREE_CHANNELS", {}).keys())
-            + list(DB.get("PAID_CHANNELS", {}).keys())
-            + list(DB.get("SPECIAL_CHANNELS", {}).keys())
-        )
-
-        total_targets = len(targets)
-
-        for index, tid in enumerate(targets):
-            try:
-                await client.copy_message(
-                    int(tid), uid, BROADCAST_STATE[uid]["content"].id
+        if is_user_broadcast:
+            targets = _resolve_broadcast_targets(audience)
+        else:
+            targets = [
+                int(c)
+                for c in (
+                    list(DB.get("FREE_CHANNELS", {}).keys())
+                    + list(DB.get("PAID_CHANNELS", {}).keys())
+                    + list(DB.get("SPECIAL_CHANNELS", {}).keys())
                 )
-                count += 1
-                await asyncio.sleep(0.05)
-            except FloodWait as e:
-                await asyncio.sleep(e.value + 1)
-                try:
-                    await client.copy_message(int(tid), uid, BROADCAST_STATE[uid]["content"].id)
-                    count += 1
-                except Exception:
-                    pass
-            except Exception:
-                # Agar user broadcast hai aur error aaya, matlab Bot Blocked ya Account Deleted
-                if is_user_broadcast:
-                    blocked_count += 1
-                    blocked_to_kick.append(int(tid))
+                if str(c).lstrip("-").isdigit()
+            ]
 
-            # Live Progress Update (Har 50 users ke baad rich meter card update hoga)
-            if index > 0 and index % 50 == 0:
+        cancel_event = asyncio.Event()
+        _BROADCAST_CANCEL_EVENTS[uid] = cancel_event
+
+        try:
+            # Fast path: Pure Rich Message without long-term DB TTL -> native tp.broadcast()
+            if rich_msg is not None and ttl_secs == 0:
+                await tp.safe_edit(
+                    client,
+                    q.message.chat.id,
+                    q.message.id,
+                    tp.card(
+                        "📡 Launching TelePyro+ Broadcaster...",
+                        blocks=[tp.callout(f"Target audience: {len(targets)} recipients. Live progress message niche dikhega.", kind="info")],
+                    ),
+                )
+                send_kw = {"effect_id": eff_id} if eff_id else {}
                 try:
-                    pct = min(100, int((index / max(1, total_targets)) * 100))
-                    bc_prog = tp.card(
-                        "📡 Broadcasting In Progress...",
-                        blocks=[
-                            tp.meter("Delivery Progress", pct),
-                            tp.kv_table(
-                                {
-                                    "Sent": f"{count} / {total_targets}",
-                                    "Blocked / Removed": str(blocked_count),
-                                },
-                                code_values=True,
-                            ),
-                        ],
+                    report = await tp.broadcast(
+                        client,
+                        targets,
+                        rich_msg,
+                        rate_limit=25.0,
+                        admin_chat_id=q.message.chat.id,
+                        cancel_event=cancel_event,
+                        cancel_callback_data="bcs_cancel",
+                        **send_kw,
                     )
-                    await tp.safe_edit(client, q.message.chat.id, q.message.id, bc_prog)
+                except TypeError:
+                    report = await tp.broadcast(
+                        client,
+                        targets,
+                        rich_msg,
+                        rate_limit=25.0,
+                        admin_chat_id=q.message.chat.id,
+                        cancel_event=cancel_event,
+                        cancel_callback_data="bcs_cancel",
+                    )
+            else:
+                # Unified Studio loop supporting raw media copy_message + Self-Destruct TTL + Live ProgressCard
+                prog = tp.ProgressCard(
+                    "📡 Broadcast Studio v2 Delivery",
+                    steps=["Resolve Targets", "Deliver Messages", "Schedule Self-Destruct", "Finalize CSV"],
+                    bar_width=14,
+                    min_interval=1.5,
+                )
+                prog.client = client
+                prog.chat_id = q.message.chat.id
+                prog.message_id = q.message.id
+                cancel_row = tp.buttons(tp.btn("🛑 Stop Broadcast", "bcs_cancel", style=tp.Style.DANGER))
+                await prog.update(2, f"Starting delivery to {len(targets)} recipients...", completed_steps=1, buttons_row=cancel_row, force=True)
+
+                report = tp.BroadcastReport(total=len(targets))
+                t0 = time.monotonic()
+                delete_at = int(time.time() + ttl_secs) if ttl_secs > 0 else 0
+
+                for idx, tid in enumerate(targets, 1):
+                    if cancel_event.is_set():
+                        report.cancelled = True
+                        break
+
+                    sent_msg = None
+                    try:
+                        if rich_msg is not None:
+                            if 0 < ttl_secs <= 120:
+                                handle = await tp.send_temp(
+                                    client,
+                                    int(tid),
+                                    rich_msg,
+                                    ttl=float(ttl_secs),
+                                    on_expire="delete",
+                                    **({"effect_id": eff_id} if eff_id else {}),
+                                )
+                                sent_msg = getattr(handle, "message", None)
+                            else:
+                                try:
+                                    sent_msg = await tp.send(client, int(tid), rich_msg, **({"effect_id": eff_id} if eff_id else {}))
+                                except Exception:
+                                    sent_msg = await tp.send(client, int(tid), rich_msg)
+                        elif raw_content is not None:
+                            try:
+                                sent_msg = await client.copy_message(
+                                    int(tid), uid, raw_content.id, **({"effect_id": eff_id} if eff_id else {})
+                                )
+                            except Exception:
+                                sent_msg = await client.copy_message(int(tid), uid, raw_content.id)
+                        report.sent.append(tid)
+                        if ttl_secs > 120 and sent_msg is not None:
+                            DB.setdefault("SCHEDULED_DELETES", []).append({
+                                "chat_id": int(tid),
+                                "msg_id": sent_msg.id,
+                                "delete_at": delete_at,
+                            })
+                        await asyncio.sleep(0.04)
+                    except FloodWait as e:
+                        report.flood_waits += 1
+                        await asyncio.sleep(min(float(e.value) + 1.0, 60.0))
+                        try:
+                            if rich_msg is not None:
+                                sent_msg = await tp.send(client, int(tid), rich_msg)
+                            elif raw_content is not None:
+                                sent_msg = await client.copy_message(int(tid), uid, raw_content.id)
+                            report.sent.append(tid)
+                            if ttl_secs > 120 and sent_msg is not None:
+                                DB.setdefault("SCHEDULED_DELETES", []).append({
+                                    "chat_id": int(tid),
+                                    "msg_id": sent_msg.id,
+                                    "delete_at": delete_at,
+                                })
+                        except Exception as exc2:
+                            report.failed[tid] = str(exc2)[:80]
+                    except UserIsBlocked:
+                        report.blocked.append(tid)
+                    except InputUserDeactivated:
+                        report.deactivated.append(tid)
+                    except PeerIdInvalid:
+                        report.invalid.append(tid)
+                    except Exception as exc:
+                        err_txt = str(exc)
+                        if "USER_IS_BLOCKED" in err_txt or "blocked" in err_txt.lower():
+                            report.blocked.append(tid)
+                        elif "DEACTIVATED" in err_txt:
+                            report.deactivated.append(tid)
+                        else:
+                            report.failed[tid] = err_txt[:80]
+
+                    if idx % 20 == 0 or idx == len(targets):
+                        pct = int((idx / max(1, len(targets))) * 100)
+                        await prog.update(
+                            pct,
+                            f"Sent {len(report.sent)}/{len(targets)} (Blocked: {len(report.blocked)})",
+                            completed_steps=2,
+                            buttons_row=cancel_row,
+                        )
+
+                report.elapsed_seconds = time.monotonic() - t0
+                if ttl_secs > 120:
+                    await save_data_async()
+
+            summary_card = report.to_card(
+                title="✅ Broadcast Studio v2 Report",
+                footer_text=(
+                    f"Auto-Delete active ({_opt_label(_BC_TTL_OPTIONS, ttl_secs)})"
+                    if ttl_secs > 0
+                    else "Blocked/deactivated users removed from batch access automatically."
+                ),
+            )
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, summary_card)
+
+            if report.blocked or report.deactivated or report.failed or len(targets) >= 10:
+                try:
+                    doc_media = report.to_document(
+                        filename=f"broadcast_report_{int(time.time())}.csv",
+                        caption="📊 Broadcast Studio v2 Full Delivery Report",
+                    )
+                    await client.send_document(
+                        q.message.chat.id,
+                        doc_media.media,
+                        file_name=getattr(doc_media.media, "name", "broadcast_report.csv"),
+                        caption=doc_media.caption,
+                    )
                 except Exception:
                     pass
 
-        # Final Success Card
-        bc_summary = tp.card(
-            "✅ Broadcast Completed!",
-            blocks=[
-                tp.kv_table(
-                    {
-                        "Status": tp.badge("DONE", "ok"),
-                        "Successfully Sent": str(count),
-                        "Blocked / Removed": str(blocked_count),
-                        "Total Targets": str(total_targets),
-                    },
-                    code_values=True,
-                ),
-                tp.callout(
-                    "Jin users ne bot ko block kiya tha, unhe sabhi premium/free batches se nikal diya gaya hai (Mandatory channel me abhi bhi hain).",
-                    kind="info",
-                ),
-            ],
-        )
-        await tp.safe_edit(client, q.message.chat.id, q.message.id, bc_summary)
+            blocked_to_kick = [int(x) for x in (report.blocked + report.deactivated) if str(x).lstrip("-").isdigit()]
+            if is_user_broadcast and blocked_to_kick:
+                async def _kick_blocked_batch(uids):
+                    sem = asyncio.Semaphore(3)
+                    async def _kick_worker(u_id):
+                        async with sem:
+                            try:
+                                from config import execute_universal_kick
+                                await execute_universal_kick(u_id, client, permanent_ban=True)
+                            except Exception:
+                                pass
+                            await asyncio.sleep(0.5)
+                    await asyncio.gather(*[_kick_worker(u) for u in uids], return_exceptions=True)
 
-        del BROADCAST_STATE[uid]
-
-        # Process blocked users in background with bounded concurrency
-        if is_user_broadcast and blocked_to_kick:
-            async def _kick_blocked_batch(uids):
-                sem = asyncio.Semaphore(3)
-                async def _kick_worker(u_id):
-                    async with sem:
-                        try:
-                            from config import execute_universal_kick
-                            await execute_universal_kick(u_id, client, permanent_ban=True)
-                        except Exception:
-                            pass
-                        await asyncio.sleep(0.5)
-                await asyncio.gather(*[_kick_worker(u) for u in uids], return_exceptions=True)
-
-            asyncio.create_task(_kick_blocked_batch(blocked_to_kick))
+                asyncio.create_task(_kick_blocked_batch(blocked_to_kick))
+        finally:
+            _BROADCAST_CANCEL_EVENTS.pop(uid, None)
+            BROADCAST_STATE.pop(uid, None)
 
 
 def _check_admin_privilege(member, perm_name: str) -> bool:

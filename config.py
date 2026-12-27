@@ -766,6 +766,7 @@ DB = {
     "MOCK_TESTS": DEFAULT_MOCK_TESTS.copy(),
     "MOCK_TEST_RESULTS": {},
     "AD_CONFIG": DEFAULT_AD_CONFIG.copy(),
+    "LIVE_POLLS": {},
     "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY", "")
 }
 
@@ -835,6 +836,7 @@ def load_data():
         "BATCH_UPDATE_CHANNEL_ID", "BATCH_UPDATE_CHANNEL_LINK", "EXAM_VACANCIES", "CURRENT_AFFAIRS",
         "TESTER_IDS", "MOCK_TESTS", "MOCK_TEST_RESULTS", "AD_CONFIG", "ANNOUNCEMENT_TOPICS", "SUPERGROUPS",
         "GIVEAWAY_CONFIG", "GIVEAWAY_PARTICIPANTS", "GIVEAWAY_VOTES", "BATCH_DEMAND_TARGET",
+        "LIVE_POLLS", "GEMINI_API_KEY",
     ]
     
     if MONGO_URL and mongo_collection is not None:
@@ -1012,7 +1014,9 @@ def save_data_sync():
             "GIVEAWAY_CONFIG": DB.get("GIVEAWAY_CONFIG", {"active": True, "title": "🎉 Free Batch Mega Giveaway", "required_coins": 3, "target_winner_count": 1, "end_timestamp": 0}),
             "GIVEAWAY_PARTICIPANTS": {str(k): v for k, v in DB.get("GIVEAWAY_PARTICIPANTS", {}).items()},
             "GIVEAWAY_VOTES": {str(k): str(v) for k, v in DB.get("GIVEAWAY_VOTES", {}).items()},
-            "BATCH_DEMAND_TARGET": DB.get("BATCH_DEMAND_TARGET", 30)
+            "BATCH_DEMAND_TARGET": DB.get("BATCH_DEMAND_TARGET", 30),
+            "LIVE_POLLS": {str(k): v for k, v in DB.get("LIVE_POLLS", {}).items()},
+            "GEMINI_API_KEY": DB.get("GEMINI_API_KEY", "")
         }
         if MONGO_URL and mongo_collection is not None:
             try: 

@@ -310,17 +310,20 @@ def build_home_menu(user_key, user):
             tp.heading("👑 Elite VIP Dashboard"),
             tp.para("Welcome back, ", tp.bold(first_name), "!"),
             tp.divider(),
-            tp.table(
-                rows=[
-                    [tp.table_cell("Wallet Balance", is_header=True), tp.table_cell("Total Referrals", is_header=True), tp.table_cell("Daily Streak", is_header=True)],
-                    [tp.table_cell(f"💎 {pts} Coins"), tp.table_cell(f"👥 {total_inv}"), tp.table_cell(f"🔥 {streak} Days")]
+            tp.bento_grid(
+                ("💎 VIP Wallet Balance", f"{pts} Coins"),
+                [
+                    ("👥 Total Referrals", str(total_inv)),
+                    ("🔥 Daily Streak", f"{streak} Days"),
                 ],
-                bordered=True, striped=True
+                columns=2,
             ),
             tp.expandable_quote([
                 tp.bold("📌 VIP Privilege Pointers:\n\n"),
                 tp.bold("• "), "📚 ", tp.bold("My Batches"), " — ", tp.italic("Aapke sabhi VIP aur unlocked batches\n\n"),
                 tp.bold("• "), "🌐 ", tp.bold("All Batches"), " — ", tp.italic("Complete batches & engineering catalog\n\n"),
+                tp.bold("• "), "🤖 ", tp.bold("AI Doubt Solver"), " — ", tp.italic("Live streaming AI tutor se concepts aur batch info puchhein\n\n"),
+                tp.bold("• "), "🧠 ", tp.bold("Live Quick Quiz"), " — ", tp.italic("In-chat interactive MCQ poll & instant solution\n\n"),
                 tp.bold("• "), "🔥 ", tp.bold("Daily Streak"), " — ", tp.italic("Roz login karke bonus points claim karein\n\n"),
                 tp.bold("• "), "🏆 ", tp.bold("Leaderboard"), " — ", tp.italic("Top students aur referral champions ranking\n\n"),
                 tp.bold("• "), "💎 ", tp.bold("VIP Materials"), " — ", tp.italic("Exclusive study notes aur lectures\n\n"),
@@ -333,6 +336,10 @@ def build_home_menu(user_key, user):
             tp.buttons(
                 tp.btn("👑 My Batches", "my_batches_0", style=tp.Style.SUCCESS),
                 tp.btn("🌟 All Batches", "all_batches_0", style=tp.Style.DEFAULT)
+            ),
+            tp.buttons(
+                tp.btn("🤖 AI Doubt Solver", "menu_ai_tutor", style=tp.Style.PRIMARY),
+                tp.btn("🧠 Live Quick Quiz", "menu_quick_quiz", style=tp.Style.SUCCESS)
             ),
             tp.buttons(
                 tp.btn("🎁 Mega Giveaway", "menu_giveaway", style=tp.Style.SUCCESS),
@@ -369,6 +376,8 @@ def build_home_menu(user_key, user):
                 tp.bold("📌 Quick Feature Pointers:\n\n"),
                 tp.bold("• "), "📚 ", tp.bold("My Batches"), " — ", tp.italic("Aapke unlocked aur enrolled study courses\n\n"),
                 tp.bold("• "), "🌐 ", tp.bold("All Batches"), " — ", tp.italic("Complete batches & engineering catalog\n\n"),
+                tp.bold("• "), "🤖 ", tp.bold("AI Doubt Solver"), " — ", tp.italic("Live streaming AI tutor se concepts aur batch info puchhein\n\n"),
+                tp.bold("• "), "🧠 ", tp.bold("Live Quick Quiz"), " — ", tp.italic("In-chat interactive MCQ poll & instant solution\n\n"),
                 tp.bold("• "), "🔥 ", tp.bold("Daily Streak"), " — ", tp.italic("Rozana login karke free coins claim karein\n\n"),
                 tp.bold("• "), "🏆 ", tp.bold("Leaderboard"), " — ", tp.italic("Top students & referral rank dekhein\n\n"),
                 tp.bold("• "), "🎁 ", tp.bold("Refer & Earn"), " — ", tp.italic("Dosto ko invite karein aur free courses payein\n\n"),
@@ -380,6 +389,10 @@ def build_home_menu(user_key, user):
             tp.buttons(
                 tp.btn("📚 My Batches", "my_batches_0", style=tp.Style.SUCCESS),
                 tp.btn("🌐 All Batches", "all_batches_0", style=tp.Style.DEFAULT)
+            ),
+            tp.buttons(
+                tp.btn("🤖 AI Doubt Solver", "menu_ai_tutor", style=tp.Style.PRIMARY),
+                tp.btn("🧠 Live Quick Quiz", "menu_quick_quiz", style=tp.Style.SUCCESS)
             ),
             tp.buttons(
                 tp.btn("🎁 Mega Giveaway", "menu_giveaway", style=tp.Style.SUCCESS),
@@ -424,30 +437,27 @@ def build_security_panel_msg():
     maint_mode = DB.get('MAINTENANCE_MODE', False)
     tester_count = len(DB.get("TESTER_IDS", []))
 
-    lockdown_btn = tp.btn(
-        f"🔐 Lockdown: {'🔴 ON' if not new_users else '🟢 OFF'}",
-        "toggle_lockdown",
-        style=tp.Style.DANGER if not new_users else tp.Style.SUCCESS
-    )
-    free_btn = tp.btn(
-        f"🆓 Free: {'🔴 LOCK' if free_locked else '🟢 OPEN'}",
-        "toggle_free",
-        style=tp.Style.DANGER if free_locked else tp.Style.SUCCESS
-    )
-    paid_btn = tp.btn(
-        f"💰 Paid: {'🔴 LOCK' if paid_locked else '🟢 OPEN'}",
-        "toggle_paid",
-        style=tp.Style.DANGER if paid_locked else tp.Style.SUCCESS
-    )
-    testbot_btn = tp.btn(
-        f"🤖 Test Bot: {'🔴 LOCK' if testbot_locked else '🟢 OPEN'}",
-        "toggle_testbot",
-        style=tp.Style.DANGER if testbot_locked else tp.Style.SUCCESS
-    )
-    maint_btn = tp.btn(
-        f"🛠️ Maint: {'🔴 ON' if maint_mode else '🟢 OFF'}",
-        "toggle_maintenance",
-        style=tp.Style.DANGER if maint_mode else tp.Style.SUCCESS
+    toggle_rows_blocks = tp.toggle_rows(
+        [
+            tp.ToggleOption("lockdown", "Lockdown", "🔐", on_text="LOCKED", off_text="OPEN"),
+            tp.ToggleOption("free", "Free", "🆓", on_text="LOCK", off_text="OPEN"),
+            tp.ToggleOption("paid", "Paid", "💰", on_text="LOCK", off_text="OPEN"),
+            tp.ToggleOption("testbot", "Test Bot", "🤖", on_text="LOCK", off_text="OPEN"),
+            tp.ToggleOption("maintenance", "Maint", "🛠️", on_text="ON", off_text="OFF"),
+        ],
+        {
+            "lockdown": not new_users,
+            "free": free_locked,
+            "paid": paid_locked,
+            "testbot": testbot_locked,
+            "maintenance": maint_mode,
+        },
+        prefix="toggle_",
+        columns=2,
+        on_emoji="🔴",
+        off_emoji="🟢",
+        on_style=tp.Style.DANGER,
+        off_style=tp.Style.SUCCESS,
     )
     testers_btn = tp.btn(
         f"🧪 Test Users ({tester_count})",
@@ -458,6 +468,14 @@ def build_security_panel_msg():
     return tp.message(
         tp.heading("🔒 Security & Access Control"),
         tp.divider(),
+        tp.bento_grid(
+            ("🛡️ Maintenance Mode", "🔴 ACTIVE (Bypass: Testers Only)" if maint_mode else "🟢 ONLINE (Live for Everyone)"),
+            [
+                ("🔐 New User Entry", "Closed" if not new_users else "Open"),
+                ("🧪 Authorized Testers", str(tester_count)),
+            ],
+            columns=2,
+        ),
         tp.expandable_quote([
             tp.bold("📌 Security Controls Pointers:\n\n"),
             tp.bold("• "), "🔒 ", tp.bold("Lockdown"), " — ", tp.italic("Naye users ko bot me aane se rokein ya allow karein\n\n"),
@@ -467,9 +485,8 @@ def build_security_panel_msg():
             tp.bold("• "), "🛠️ ", tp.bold("Maintenance"), " — ", tp.italic("ON karne par sabhi regular users ko har button, command & text par 'Under Maintenance' pop-up aayega\n\n"),
             tp.bold("• "), "🧪 ", tp.bold("Test Users"), " — ", tp.italic("Maintenance Mode me sirf Authorized Test Users & Staff freely bot aur WebApp use kar sakte hain")
         ]),
-        tp.buttons(lockdown_btn, free_btn),
-        tp.buttons(paid_btn, testbot_btn),
-        tp.buttons(maint_btn, testers_btn),
+        *toggle_rows_blocks,
+        tp.buttons(testers_btn),
         tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))
     )
 
@@ -784,7 +801,10 @@ def build_commands_manual_msg():
 def build_owner_panel_kb():
     user_cnt = len(DB.get("USER_DATA", {}))
     batch_cnt = len(DB.get("ALL_CHATS", {}))
+    polls_cnt = len(DB.get("LIVE_POLLS", {}))
     is_maint = DB.get("MAINTENANCE_MODE", False)
+    from .ai_studio import has_gemini_api_key
+    ai_badge = tp.badge("GEMINI LIVE", "live") if has_gemini_api_key() else tp.badge("LOCAL SMART", "info")
     return tp.card(
         f"👑 {tp.small_caps('System Master Terminal')}",
         blocks=[
@@ -792,6 +812,8 @@ def build_owner_panel_kb():
                 {
                     "Students": str(user_cnt),
                     "Batches": str(batch_cnt),
+                    "Live Polls": str(polls_cnt),
+                    "AI Engine": ai_badge,
                     "Maintenance": tp.badge("ON", "danger") if is_maint else tp.badge("LIVE", "live"),
                 },
                 code_values=True,
@@ -803,7 +825,8 @@ def build_owner_panel_kb():
                         "• Security — Lockdown, locks, maintenance & testers\n"
                         "• Database — Backup, users, coins, vouchers & topic arranger\n"
                         "• Batches — Add/delete batches, supergroups & categories\n"
-                        "• Comms — Global broadcast, channel posts & stats",
+                        "• Comms — Broadcast Studio v2, presets, TTL & channel posts\n"
+                        "• New Commands — /ai, /quickquiz, /createpoll, /tempmsg, /setgeminikey",
                     )
                 ],
                 open_first=False,
