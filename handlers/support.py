@@ -154,43 +154,48 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
             await message.reply_text("⚠️ Kripya valid text message me batch ka naam bhejein.\n*(Agar cancel karna ho toh /cancel likhein)*")
             return True
         USER_FLOW_STATE.pop(uid, None)
-        DB.setdefault("BATCH_REQUESTS", {}).setdefault(text, [])
-        if uid not in DB["BATCH_REQUESTS"][text]:
-            DB["BATCH_REQUESTS"][text].append(uid)
-        DB.setdefault("BATCH_REQUEST_STATUS", {}).setdefault(text, "pending")
+        reqs = DB.setdefault("BATCH_REQUESTS", {})
+        canonical_name = next((k for k in reqs.keys() if k.lower().strip() == text.lower()), text)
+        reqs.setdefault(canonical_name, [])
+        already_requested = any(str(u) == str(uid) for u in reqs[canonical_name])
+        if not already_requested:
+            reqs[canonical_name].append(uid)
+        DB.setdefault("BATCH_REQUEST_STATUS", {}).setdefault(canonical_name, "pending")
         await save_data_async()
-        note = DB.get("BATCH_REQUEST_NOTE") or (
-            "🙏 **Important Note from Admin:**\n"
+
+        raw_note = DB.get("BATCH_REQUEST_NOTE") or (
             "Main abhi regular active nahi reh pata hu isliye batch upload/add hone me thoda waqt lag sakta hai. "
             "Aap bilkul chinta na karein aur thoda dhairya (patience) rakhein. "
             "Jaise hi yeh batch bot me add hoga, bot aapko direct notification bhej dega! Tab tak ke liye dhanyawad."
         )
-        try:
-            req_rcvd_msg = tp.message(
-                tp.heading("✅ Batch Request Received!"),
-                tp.divider(),
-                tp.para(
-                    ce("CHECK", "✅"), " ", tp.bold("Demand Registered: "), tp.code(text)
+        clean_note = str(raw_note).replace("**", "").strip()
+        waiters_cnt = len(reqs[canonical_name])
+
+        req_rcvd_card = tp.card(
+            "✅ Batch Request Received!" if not already_requested else "ℹ️ Demand Already Registered!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Requested Batch": canonical_name,
+                        "Status": tp.badge("ADDED TO CHECKLIST", "pending"),
+                        "Total Waiting": f"{waiters_cnt} Student(s)",
+                    },
+                    code_values=True,
                 ),
-                tp.para(
-                    tp.marked(" ⏳ Added to Admin Task Checklist ")
+                tp.callout(clean_note, title="🙏 Important Note from Admin", kind="info"),
+            ],
+            buttons_rows=[
+                *tp.button_grid(
+                    [
+                        tp.btn("🗳️ View Batch Demands", "menu_batch_demands", style=tp.Style.PRIMARY),
+                        tp.btn("🙋 Request Another", "req_batch_btn", style=tp.Style.SUCCESS),
+                    ],
+                    cols=2,
                 ),
-                tp.expandable_quote([
-                    ce("INFO", "ℹ️"), " ", tp.bold("Note from Admin:\n"),
-                    tp.italic(note)
-                ]),
-                tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.SUCCESS))
-            )
-            await tp.send(client, message.chat.id, req_rcvd_msg)
-        except Exception:
-            kb = [[InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]]
-            await message.reply_text(
-                f"✅ **Batch Request Received!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"📦 **Requested Batch:** `{text}`\n\n"
-                f"{note}",
-                reply_markup=InlineKeyboardMarkup(kb),
-                parse_mode=ParseMode.MARKDOWN
-            )
+                tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)),
+            ],
+        )
+        await send_card_reply(client, message, req_rcvd_card)
         return True
 
     elif state == "wait_voucher_code":
@@ -343,16 +348,22 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
                         break
 
         if not matches:
-            kb = InlineKeyboardMarkup([
-                [InlineKeyboardButton("🔍 Search Again", callback_data="breq_search_prompt")],
-                [InlineKeyboardButton("🔙 Back to Requests", callback_data="breq_p_0_pending")]
-            ])
-            await message.reply_text(f"❌ '{text}' ke liye koi matching batch request nahi mili.", reply_markup=kb)
+            nomatch_card = tp.card(
+                "🔍 No Matching Requests Found",
+                blocks=[tp.callout(f"'{text}' ke liye koi matching batch request nahi mili.", kind="warn")],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("🔍 Search Again", "breq_search_prompt", style=tp.Style.PRIMARY),
+                        tp.btn("🔙 Back to Requests", "breq_p_0_pending", style=tp.Style.DANGER),
+                    )
+                ],
+            )
+            await send_card_reply(client, message, nomatch_card)
             return True
 
-        card = build_demands_console_card(matches, page=0, tab="all")
-        pyro_kb = to_pyrogram_markup(card["reply_markup"])
-        await message.reply_text(f"🔍 <b>Search Results for:</b> <code>{text}</code> (<b>{len(matches)}</b> found)\n\n" + card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
+        from .batches import build_batch_requests_msg
+        search_card = build_batch_requests_msg(page=0, tab="all", sorted_items=matches, search_query=text)
+        await send_card_reply(client, message, search_card)
         return True
 
     is_link_state = (isinstance(state, dict) and state.get("action") == "wait_breq_link") or (isinstance(state, str) and state.startswith("wait_breq_link:"))
@@ -385,12 +396,17 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
                 pass
 
         if not matched_cid:
-            kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Request", callback_data=f"breq_p_{page}_{tab}")]])
-            await message.reply_text(
-                f"❌ '{text}' namak koi valid batch channel nahi mila.\n"
-                f"Kripya sahi Channel ID (jaise -100...) ya exact Channel Name bhejein.",
-                reply_markup=kb
+            err_card = tp.card(
+                "❌ Channel Not Found",
+                blocks=[
+                    tp.callout(
+                        f"'{text}' namak koi valid batch channel nahi mila. Kripya sahi Channel ID (jaise -100...) ya exact Channel Name bhejein.",
+                        kind="danger",
+                    )
+                ],
+                buttons_rows=[tp.buttons(tp.btn("🔙 Back to Requests", f"breq_p_{page}_{tab}", style=tp.Style.DANGER))],
             )
+            await send_card_reply(client, message, err_card)
             return True
 
         channel_name = all_chats.get(matched_cid) or all_chats.get(str(matched_cid)) or f"Channel {matched_cid}"
@@ -400,38 +416,68 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
 
         uids = DB.get("BATCH_REQUESTS", {}).get(bname, [])
         notified = 0
+        effect = await tp.pick_effect(client, "🎉") if uids else None
+        effect_id = getattr(effect, "id", None) if effect else None
+        notify_card = tp.card(
+            "🎉 Aapka Requested Batch Live Ho Gaya!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Requested Batch": bname,
+                        "Live Channel": str(channel_name),
+                        "Status": tp.badge("LIVE NOW", "live"),
+                    },
+                ),
+                tp.callout(
+                    "Admin ne is batch ko upload & link kar diya hai. Niche button par click karke turant access paayein!",
+                    kind="success",
+                ),
+            ],
+            buttons_rows=[
+                tp.buttons(tp.btn("🚀 Open & Join Batch", f"open_batch_{matched_cid}", style=tp.Style.SUCCESS)),
+                tp.buttons(
+                    tp.btn("📚 Browse All Batches", "all_batches_0", style=tp.Style.PRIMARY),
+                    tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                ),
+            ],
+        )
         for target_uid in uids:
             try:
-                notify_kb = InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🚀 Open & Join Batch", callback_data=f"gen_link_{matched_cid}")],
-                    [InlineKeyboardButton("📚 Browse All Batches", callback_data="all_batches_0")],
-                    [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-                ])
-                await client.send_message(
-                    int(target_uid),
-                    f"🎉 **Great News! Aapka Requested Batch Bot Me Add Ho Chuka Hai!**\n"
-                    f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"📦 **Requested Batch:** `{bname}`\n"
-                    f"📁 **Live Batch Channel:** `{channel_name}`\n\n"
-                    f"Admin ne is batch ko live upload kar diya hai. Niche button dabakar instant batch me join karein!\n\n"
-                    f"Happy Learning! 🚀",
-                    reply_markup=notify_kb,
-                    parse_mode=ParseMode.MARKDOWN
-                )
+                await tp.send(client, int(target_uid), notify_card, effect_id=effect_id)
                 notified += 1
             except Exception as e:
+                if effect_id is not None:
+                    try:
+                        await tp.send(client, int(target_uid), notify_card)
+                        notified += 1
+                        continue
+                    except Exception:
+                        pass
                 logger.warning(f"Failed to notify requester {target_uid}: {e}")
 
-        back_kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Requests", callback_data=f"breq_p_{page}_{tab}")]])
-        await message.reply_text(
-            f"✅ **Batch Successfully Linked & Fulfilled!**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"📦 **Request:** `{bname}`\n"
-            f"📁 **Linked Channel:** `{channel_name}` (`{matched_cid}`)\n"
-            f"👥 **Students Notified:** `{notified}/{len(uids)} Students`\n\n"
-            f"Status has been marked as **Live (☑)**.",
-            reply_markup=back_kb,
-            parse_mode=ParseMode.MARKDOWN
+        from .batches import _breq_hash
+        bhash = _breq_hash(bname)
+        done_card = tp.card(
+            "✅ Batch Successfully Linked & Fulfilled!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Request": bname,
+                        "Linked Channel": f"{channel_name} ({matched_cid})",
+                        "Students Notified": f"{notified} / {len(uids)}",
+                        "Status": tp.badge("LIVE", "live"),
+                    },
+                    code_values=True,
+                ),
+            ],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("📦 View Request Details", f"breq_view_{bhash}_{page}_done", style=tp.Style.PRIMARY),
+                    tp.btn("🔙 Back to Requests", f"breq_p_{page}_{tab}", style=tp.Style.SUCCESS),
+                )
+            ],
         )
+        await send_card_reply(client, message, done_card)
         return True
 
     elif is_bc_state:
@@ -448,33 +494,48 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
 
         uids = DB.get("BATCH_REQUESTS", {}).get(bname, [])
         sent = 0
+        bc_card = tp.card(
+            "📢 Admin Update on Your Batch Request",
+            subtitle=bname,
+            blocks=[
+                tp.callout(text, title="Message from Admin", kind="info"),
+                tp.kv_table({"Requested Batch": bname, "Status": DB.get("BATCH_REQUEST_STATUS", {}).get(bname, "pending").upper()}),
+            ],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("📚 All Batches", "all_batches_0", style=tp.Style.PRIMARY),
+                    tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                )
+            ],
+        )
         for target_uid in uids:
             try:
-                kb = InlineKeyboardMarkup([
-                    [InlineKeyboardButton("📚 All Batches", callback_data="all_batches_0")],
-                    [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-                ])
-                await client.send_message(
-                    int(target_uid),
-                    f"📢 **ADMIN UPDATE ON YOUR REQUESTED BATCH**\n"
-                    f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"📦 **Batch:** `{bname}`\n\n"
-                    f"{text}\n\n"
-                    f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"*(Aapne is batch ki demand submit ki thi isliye yeh update bheja gaya)*",
-                    reply_markup=kb,
-                    parse_mode=ParseMode.MARKDOWN
-                )
+                await tp.send(client, int(target_uid), bc_card)
                 sent += 1
             except Exception as err:
                 logger.warning(f"Could not send broadcast to requester {target_uid}: {err}")
 
-        back_kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Request", callback_data=f"breq_p_{page}_{tab}")]])
-        await message.reply_text(
-            f"✅ **Broadcast Sent!**\n\nDelivered update to `{sent}/{len(uids)}` waiting students for `{bname}`.",
-            reply_markup=back_kb,
-            parse_mode=ParseMode.MARKDOWN
+        from .batches import _breq_hash
+        bhash = _breq_hash(bname)
+        done_bc = tp.card(
+            "✅ Broadcast Sent to Requesters!",
+            blocks=[
+                tp.kv_table(
+                    {
+                        "Batch": bname,
+                        "Delivered": f"{sent} / {len(uids)} Students",
+                    },
+                    code_values=True,
+                ),
+            ],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("📦 Back to Details", f"breq_view_{bhash}_{page}_{tab}", style=tp.Style.PRIMARY),
+                    tp.btn("🔙 All Requests", f"breq_p_{page}_{tab}", style=tp.Style.SUCCESS),
+                )
+            ],
         )
+        await send_card_reply(client, message, done_bc)
         return True
 
     return False

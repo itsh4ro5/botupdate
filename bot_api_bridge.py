@@ -555,10 +555,10 @@ def build_student_wallet_widget(user_id: int, user_info: Optional[Dict[str, Any]
         "inline_keyboard": [
             [
                 {"text": "🔥 Claim Daily Streak (+1 Coin)", "callback_data": "wallet_claim_streak"},
-                {"text": "🎟️ Redeem Code", "callback_data": "claim_voucher_prompt"}
+                {"text": "🎟️ Redeem Code", "callback_data": "redeem_voucher_btn"}
             ],
             [
-                {"text": "👥 Invite Friends & Earn", "callback_data": "u_ref_card"},
+                {"text": "👥 Invite Friends & Earn", "callback_data": "menu_refer"},
                 {"text": "📚 Browse Batches", "callback_data": "all_batches_0"}
             ],
             [
@@ -715,7 +715,7 @@ def build_leaderboard_widget(user_id: int, page: int = 0) -> Dict[str, Any]:
         kb_rows.append(nav_row)
 
     kb_rows.append([
-        {"text": "👥 Invite & Climb Rank", "callback_data": "u_ref_card"},
+        {"text": "👥 Invite & Climb Rank", "callback_data": "menu_refer"},
         {"text": "🔄 Live Refresh", "callback_data": f"lb_page_{page}"}
     ])
     kb_rows.append([{"text": "🏠 Main Menu", "callback_data": "u_main"}])

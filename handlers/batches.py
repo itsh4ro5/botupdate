@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import asyncio
 from datetime import datetime, timedelta
+import hashlib
 import io
 import os
 import re
@@ -348,147 +349,349 @@ async def cmd_emptybatch(client: Client, message: Message):
         await msg.edit_text(f"  Error: `{e}`", parse_mode=ParseMode.MARKDOWN)
 
 
-def build_batch_requests_msg(page: int = 0):
-    reqs = DB.get("BATCH_REQUESTS", {})
-    statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+def _breq_hash(bname: str) -> str:
+    """Short deterministic 10-char token so callback_data stays <64 bytes regardless of tab/search sorting."""
+    return hashlib.md5(str(bname).encode("utf-8")).hexdigest()[:10]
 
-    if not reqs:
-        return tp.message(
-            tp.heading("📋 Batch Demands & Checklist"),
-            tp.divider(),
-            tp.expandable_quote([
-                ce("INFO", "ℹ️"), " ", tp.bold("Abhi tak koi batch requests nahi aayi hain."), "\n\n",
-                tp.italic("Jab users 'Request Batch' button se demand submit karenge, wo yahan checkbox checklist format me dikhengi.")
-            ]),
-            tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))
-        )
+
+def _sort_batch_requests(reqs: dict = None, statuses: dict = None) -> list[tuple[str, list]]:
+    reqs = reqs if reqs is not None else DB.get("BATCH_REQUESTS", {})
+    statuses = statuses if statuses is not None else DB.setdefault("BATCH_REQUEST_STATUS", {})
 
     def _sort_key(item):
         bname, uids = item
         status = statuses.get(bname, "pending")
         status_rank = 0 if status != "done" else 1
-        return (status_rank, -len(uids), bname.lower())
+        return (status_rank, -(len(uids) if isinstance(uids, list) else 0), bname.lower())
 
-    sorted_items = sorted(reqs.items(), key=_sort_key)
-    total = len(sorted_items)
-    completed = sum(1 for b, _ in sorted_items if statuses.get(b) == "done")
-    pending = total - completed
-    pct = int((completed / total) * 100) if total > 0 else 0
+    return sorted(reqs.items(), key=_sort_key)
+
+
+def _resolve_breq_target(token_or_idx: str, tab: str = "pending") -> str | None:
+    reqs = DB.get("BATCH_REQUESTS", {})
+    statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+    token = str(token_or_idx).strip()
+
+    for bname in reqs.keys():
+        if _breq_hash(bname) == token:
+            return bname
+
+    if token.isdigit():
+        idx = int(token)
+        sorted_items = _sort_batch_requests(reqs, statuses)
+        if tab == "pending":
+            filtered = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
+        elif tab == "done":
+            filtered = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
+        else:
+            filtered = sorted_items
+        if 0 <= idx < len(filtered):
+            return filtered[idx][0]
+
+    unquoted = urllib.parse.unquote(token)
+    if unquoted in reqs:
+        return unquoted
+    return None
+
+
+def _format_requester_summary(uids: list) -> str:
+    user_db = DB.get("USER_DATA", {})
+    names = []
+    for u in (uids or [])[:2]:
+        u_info = user_db.get(u) or user_db.get(str(u), {})
+        nm = u_info.get("name")
+        un = u_info.get("username")
+        if nm and un:
+            names.append(f"{nm} (@{un})")
+        elif nm:
+            names.append(str(nm))
+        elif un:
+            names.append(f"@{un}")
+        else:
+            names.append(f"ID {u}")
+    summary = ", ".join(names) or f"{len(uids)} Students"
+    if len(uids) > 2:
+        summary += f" (+{len(uids) - 2})"
+    return summary
+
+
+def build_batch_requests_msg(
+    page: int = 0,
+    tab: str = "pending",
+    mode: str = "normal",
+    sorted_items: list[tuple[str, list]] = None,
+    search_query: str = None,
+):
+    reqs = DB.get("BATCH_REQUESTS", {})
+    statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+
+    if sorted_items is None:
+        sorted_items = _sort_batch_requests(reqs, statuses)
+
+    if not sorted_items and not search_query:
+        return tp.card(
+            "📋 Student Batch Demands Console",
+            blocks=[
+                tp.callout(
+                    "Abhi tak koi batch requests nahi aayi hain. "
+                    "Jab users 'Request Batch' button se demand submit karenge, wo yahan structured table me dikhengi.",
+                    title="No Requests Yet",
+                    kind="info",
+                )
+            ],
+            buttons_rows=[tp.buttons(tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DANGER))],
+        )
+
+    total_all = len(sorted_items)
+    total_completed = sum(1 for b, _ in sorted_items if statuses.get(b) == "done")
+    total_pending = total_all - total_completed
+    pct = int((total_completed / total_all) * 100) if total_all > 0 else 0
+
+    if tab == "pending":
+        filtered_items = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
+    elif tab == "done":
+        filtered_items = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
+    else:
+        filtered_items = sorted_items
 
     PER_PAGE = 5
+    total = len(filtered_items)
     total_pages = max(1, (total + PER_PAGE - 1) // PER_PAGE)
     page = max(0, min(page, total_pages - 1))
     start_idx = page * PER_PAGE
-    end_idx = min(start_idx + PER_PAGE, total)
-    page_items = sorted_items[start_idx:end_idx]
+    page_items = filtered_items[start_idx : start_idx + PER_PAGE]
 
-    body_elements = [
-        tp.heading("📋 Batch Demands & Task Checklist"),
-        tp.divider(),
-        tp.meter("Task Progress", pct),
-        tp.kv_table(
-            {"Total": str(total), "Pending": str(pending), "Uploaded": f"{completed} ({pct}%)"},
-            code_values=True,
-        ),
-        tp.divider(),
+    meta_kv = {
+        "Total": str(total_all),
+        "Pending": str(total_pending),
+        "Live": str(total_completed),
+        "Active Tab": f"{tab.upper()} ({page + 1}/{total_pages})",
+    }
+    if search_query:
+        meta_kv["Search Query"] = search_query[:24]
+
+    blocks = [
+        tp.meter("Fulfillment Progress", pct),
+        tp.kv_table(meta_kv, code_values=True),
     ]
 
-    for idx, (bname, uids) in enumerate(page_items, start=start_idx + 1):
-        st = statuses.get(bname, "pending")
-        is_done = (st == "done")
-        badge = ce("CHECK", "✅") if is_done else ce("ALERT", "🔴")
-        status_tag = tp.marked(" [☑ Live] ") if is_done else tp.italic(" [☐ Pending] ")
-
-        names = []
-        user_db = DB.get("USER_DATA", {})
-        for u in uids[:2]:
-            u_info = user_db.get(u) or user_db.get(str(u), {})
-            nm = u_info.get("name")
-            un = u_info.get("username")
-            if nm and un:
-                names.append(f"{nm} (@{un})")
-            elif nm:
-                names.append(nm)
-            elif un:
-                names.append(f"@{un}")
-            else:
-                names.append(f"ID {u}")
-        user_str = ", ".join(names) or f"{len(uids)} Students"
-        if len(uids) > 2:
-            user_str += f" (+{len(uids) - 2} more)"
-
-        body_elements.append(
-            tp.para(
-                badge, " ", tp.bold(f"{idx}. {bname}"), "\n",
-                "   ↳ ", tp.bold(f"👥 Demand ({len(uids)}): "), user_str, " — ", status_tag
+    if not page_items:
+        blocks.append(
+            tp.callout(
+                f"Is tab ({tab.upper()}) me koi batch requests nahi hain.",
+                kind="warn",
             )
         )
-
-    body_elements.append(tp.divider())
-    body_elements.append(
-        tp.italic("💡 Niche button se 1-click me batch Live karein. Students ko auto-notification chali jayegi!")
-    )
+    else:
+        table_rows = [[
+            tp.table_cell("#", is_header=True),
+            tp.table_cell("Requested Batch", is_header=True),
+            tp.table_cell("Demand", is_header=True, align="right"),
+            tp.table_cell("Status", is_header=True),
+        ]]
+        for idx, (bname, uids) in enumerate(page_items, start=start_idx + 1):
+            is_done = statuses.get(bname, "pending") == "done"
+            short_b = (bname[:22] + "..") if len(bname) > 24 else bname
+            table_rows.append([
+                tp.table_cell(str(idx)),
+                tp.table_cell(short_b),
+                tp.table_cell(f"{len(uids)} 👥", align="right"),
+                tp.table_cell("✅ Live" if is_done else "⏳ Pend"),
+            ])
+        blocks.append(tp.table(table_rows, bordered=True, striped=True, compact=True))
+        if mode == "delete":
+            blocks.append(
+                tp.callout(
+                    "Delete Mode Active: Niche kisi bhi button par tap karke us request ko permanent delete karein.",
+                    kind="danger",
+                )
+            )
+        else:
+            blocks.append(
+                tp.callout(
+                    "Kisi bhi batch par tap karke full requesters table aur 1-click Live/Link actions kholein.",
+                    kind="tip",
+                )
+            )
 
     btn_rows = []
-    for sub_idx, (bname, uids) in enumerate(page_items):
-        item_global_idx = start_idx + sub_idx
-        st = statuses.get(bname, "pending")
-        is_done = (st == "done")
-        check_icon = "☑" if is_done else "☐"
-        icon_txt = "Live:" if is_done else "Upload:"
-        short_name = (bname[:26] + "..") if len(bname) > 28 else bname
-        label = f"{item_global_idx + 1}. {check_icon} {icon_txt} {short_name} ({len(uids)})"
-        style = tp.Style.SUCCESS if is_done else tp.Style.DEFAULT
-        btn_rows.append(tp.buttons(tp.btn(label, f"breq_t_{item_global_idx}_{page}", style=style)))
+    if mode == "delete":
+        for sub_idx, (bname, uids) in enumerate(page_items):
+            bhash = _breq_hash(bname)
+            short_b = (bname[:24] + "..") if len(bname) > 26 else bname
+            btn_rows.append(
+                tp.buttons(
+                    tp.btn(
+                        f"🗑️ Delete {start_idx + sub_idx + 1}: {short_b}",
+                        f"breq_del_{bhash}_{page}_{tab}",
+                        style=tp.Style.DANGER,
+                    )
+                )
+            )
+        nav_row = []
+        if page > 0:
+            nav_row.append(tp.btn("◀ Prev", f"breq_delm_{page - 1}_{tab}", style=tp.Style.DEFAULT))
+        nav_row.append(tp.btn(f"📄 {page + 1}/{total_pages}", f"breq_delm_{page}_{tab}", style=tp.Style.DEFAULT))
+        if page < total_pages - 1:
+            nav_row.append(tp.btn("Next ▶", f"breq_delm_{page + 1}_{tab}", style=tp.Style.PRIMARY))
+        if nav_row:
+            btn_rows.append(tp.buttons(*nav_row))
+        if total_completed > 0:
+            btn_rows.append(
+                tp.buttons(
+                    tp.btn(f"🧹 Clean All {total_completed} Live Batches", "breq_clean_done", style=tp.Style.DANGER)
+                )
+            )
+        btn_rows.append(
+            tp.buttons(
+                tp.btn("🔙 Exit Delete Mode", f"breq_p_{page}_{tab}", style=tp.Style.PRIMARY),
+                tp.btn("🏠 Terminal", "dash_home", style=tp.Style.DANGER),
+            )
+        )
+        title = "🗑️ Manage & Delete Batch Requests"
+    else:
+        btn_rows.append(
+            tp.buttons(
+                tp.btn(
+                    f"⏳ Pending ({total_pending})",
+                    "breq_tab_pending_0",
+                    style=tp.Style.PRIMARY if tab == "pending" else tp.Style.DEFAULT,
+                ),
+                tp.btn(
+                    f"✅ Live ({total_completed})",
+                    "breq_tab_done_0",
+                    style=tp.Style.PRIMARY if tab == "done" else tp.Style.DEFAULT,
+                ),
+                tp.btn(
+                    f"📋 All ({total_all})",
+                    "breq_tab_all_0",
+                    style=tp.Style.PRIMARY if tab == "all" else tp.Style.DEFAULT,
+                ),
+            )
+        )
+        for sub_idx, (bname, uids) in enumerate(page_items):
+            bhash = _breq_hash(bname)
+            is_done = statuses.get(bname, "pending") == "done"
+            icon = "✅" if is_done else "⚙️"
+            short_b = (bname[:24] + "..") if len(bname) > 26 else bname
+            btn_rows.append(
+                tp.buttons(
+                    tp.btn(
+                        f"{start_idx + sub_idx + 1}. {icon} {short_b} ({len(uids)})",
+                        f"breq_view_{bhash}_{page}_{tab}",
+                        style=tp.Style.SUCCESS if is_done else tp.Style.PRIMARY,
+                    )
+                )
+            )
+        nav_row = []
+        if page > 0:
+            nav_row.append(tp.btn("◀ Prev", f"breq_p_{page - 1}_{tab}", style=tp.Style.DEFAULT))
+        nav_row.append(tp.btn(f"📄 {page + 1}/{total_pages}", f"breq_p_{page}_{tab}", style=tp.Style.DEFAULT))
+        if page < total_pages - 1:
+            nav_row.append(tp.btn("Next ▶", f"breq_p_{page + 1}_{tab}", style=tp.Style.PRIMARY))
+        if nav_row:
+            btn_rows.append(tp.buttons(*nav_row))
 
-    nav_buttons = []
-    if page > 0:
-        nav_buttons.append(tp.btn("◀ Prev", f"breq_p_{page - 1}", style=tp.Style.DEFAULT))
-    nav_buttons.append(tp.btn(f"📄 {page + 1}/{total_pages}", f"breq_p_{page}", style=tp.Style.DEFAULT))
-    if page < total_pages - 1:
-        nav_buttons.append(tp.btn("Next ▶", f"breq_p_{page + 1}", style=tp.Style.DEFAULT))
+        btn_rows.append(
+            tp.buttons(
+                tp.btn("🔍 Search Request", "breq_search_prompt", style=tp.Style.PRIMARY),
+                tp.btn("🗑️ Delete / Clean", f"breq_delm_{page}_{tab}", style=tp.Style.DANGER),
+            )
+        )
+        btn_rows.append(
+            tp.buttons(
+                tp.btn("🔄 Refresh", f"breq_p_{page}_{tab}", style=tp.Style.SUCCESS),
+                tp.btn("🔙 Terminal", "dash_home", style=tp.Style.DANGER),
+            )
+        )
+        title = "🔍 Batch Search Results" if search_query else "📋 Student Batch Demands Console"
 
-    btn_rows.append(tp.buttons(*nav_buttons))
-    btn_rows.append(tp.buttons(
-        tp.btn("🔄 Refresh", f"breq_p_{page}", style=tp.Style.DEFAULT),
-        tp.btn("🗑️ Delete Mode", f"breq_delm_{page}", style=tp.Style.DANGER),
-        tp.btn("🔙 Back to Terminal", "dash_home", style=tp.Style.DEFAULT)
-    ))
+    return tp.card(
+        title,
+        subtitle=f"Showing {len(page_items)} of {total} requests ({tab.upper()})",
+        blocks=blocks,
+        buttons_rows=btn_rows,
+    )
 
-    return tp.message(*body_elements, *btn_rows)
+
+def build_batch_request_detail_msg(bname: str, page: int = 0, tab: str = "pending"):
+    """
+    Rich TelePyro+ Batch Demand Inspector Card with student requesters table and hash-safe callbacks.
+    """
+    reqs = DB.get("BATCH_REQUESTS", {})
+    statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+    links = DB.get("BATCH_REQUEST_LINKS", {})
+    uids = reqs.get(bname, [])
+    st = statuses.get(bname, "pending")
+    is_done = st == "done"
+    bhash = _breq_hash(bname)
+
+    kv = {
+        "Status": tp.badge("LIVE & NOTIFIED", "live") if is_done else tp.badge("PENDING UPLOAD", "pending"),
+        "Total Demands": f"{len(uids)} Students",
+    }
+    linked_cid = links.get(bname)
+    if linked_cid:
+        ch_name = DB.get("ALL_CHATS", {}).get(linked_cid) or DB.get("ALL_CHATS", {}).get(str(linked_cid)) or str(linked_cid)
+        kv["Linked Channel"] = f"{ch_name} ({linked_cid})"
+
+    blocks = [
+        tp.callout(bname, title="📦 Requested Batch Name", kind="success" if is_done else "info"),
+        tp.kv_table(kv, code_values=True),
+    ]
+
+    user_db = DB.get("USER_DATA", {})
+    if uids:
+        table_rows = [[
+            tp.table_cell("#", is_header=True),
+            tp.table_cell("Student", is_header=True),
+            tp.table_cell("Username", is_header=True),
+            tp.table_cell("User ID", is_header=True, align="right"),
+        ]]
+        for idx, u in enumerate(uids[:15], start=1):
+            u_info = user_db.get(u) or user_db.get(str(u), {})
+            nm = str(u_info.get("name") or f"Student {u}")[:16]
+            un = f"@{u_info.get('username')}"[:15] if u_info.get("username") else "—"
+            table_rows.append([
+                tp.table_cell(str(idx)),
+                tp.table_cell(nm),
+                tp.table_cell(un),
+                tp.table_cell(str(u), align="right"),
+            ])
+        blocks.append(tp.table(table_rows, bordered=True, striped=True, compact=True))
+        if len(uids) > 15:
+            blocks.append(tp.callout(f"...and {len(uids) - 15} more waiting students.", kind="info"))
+    else:
+        blocks.append(tp.callout("Is request ke liye koi user records nahi hain.", kind="warn"))
+
+    toggle_btn = (
+        tp.btn("⏳ Revert to Pending", f"breq_det_toggle_{bhash}_{page}_{tab}", style=tp.Style.DANGER)
+        if is_done
+        else tp.btn(f"✅ Mark Live & Notify ({len(uids)})", f"breq_det_toggle_{bhash}_{page}_{tab}", style=tp.Style.SUCCESS)
+    )
+
+    return tp.card(
+        "📦 Batch Demand Details & Control",
+        blocks=blocks,
+        buttons_rows=[
+            tp.buttons(toggle_btn),
+            tp.buttons(
+                tp.btn("🔗 Link Channel", f"breq_det_link_{bhash}_{page}_{tab}", style=tp.Style.PRIMARY),
+                tp.btn("📢 Message Requesters", f"breq_det_msg_{bhash}_{page}_{tab}", style=tp.Style.PRIMARY),
+            ),
+            tp.buttons(
+                tp.btn("🗑️ Delete Request", f"breq_det_del_{bhash}_{page}_{tab}", style=tp.Style.DANGER),
+                tp.btn("🔙 Back to List", f"breq_p_{page}_{tab}", style=tp.Style.DEFAULT),
+            ),
+        ],
+    )
 
 
 async def cmd_batchrequests(client: Client, message: Message):
     if not is_admin_msg(message):
         return
-    try:
-        reqs = DB.get("BATCH_REQUESTS", {})
-        statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-        if not reqs:
-            return await message.reply_text("📭 Abhi tak koi batch requests nahi aayi hain.")
-
-        def _sort_key(item):
-            bname, uids = item
-            status = statuses.get(bname, "pending")
-            status_rank = 0 if status != "done" else 1
-            return (status_rank, -len(uids), bname.lower())
-
-        sorted_items = sorted(reqs.items(), key=_sort_key)
-        card = build_demands_console_card(sorted_items, page=0, tab="pending")
-        pyro_kb = to_pyrogram_markup(card["reply_markup"])
-        await message.reply_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-    except Exception as e:
-        logger.error(f"cmd_batchrequests error: {e}")
-        reqs = DB.get("BATCH_REQUESTS", {})
-        if not reqs:
-            return await message.reply_text("📭 Abhi tak koi batch requests nahi aayi hain.")
-
-        sorted_reqs = sorted(reqs.items(), key=lambda x: len(x[1]), reverse=True)
-        txt = "🙋 **USER BATCH REQUESTS & DEMAND**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-        for idx, (bname, uids) in enumerate(sorted_reqs[:25], 1):
-            txt += f"`{idx}.` **{bname}** — `{len(uids)} Users Requested`\n"
-        txt += f"\n📊 Total Unique Requests: `{len(reqs)}`"
-        await message.reply_text(txt, parse_mode=ParseMode.MARKDOWN)
+    msg = build_batch_requests_msg(page=0, tab="pending")
+    await send_card_reply(client, message, msg)
 
 
 async def cmd_restorebatches(client: Client, message: Message):
@@ -1371,35 +1574,35 @@ async def check_demos(client: Client):
 
 def build_student_batch_demands_msg(user_id: int, bot_username: str = "H4R_Contact_bot", page: int = 0):
     """
-    Builds the interactive student-facing Batch Demands & Voting Campaign message.
-    Students can vote on upcoming batches and share campaigns to rally votes.
+    Builds the interactive student-facing Batch Demands & Voting Campaign card with a live summary table.
     """
     reqs = DB.get("BATCH_REQUESTS", {})
     statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
     target_votes = DB.get("BATCH_DEMAND_TARGET", 30)
 
-    # Filter only pending / active requests
     active_demands = [(bname, uids) for bname, uids in reqs.items() if statuses.get(bname) != "done"]
     active_demands.sort(key=lambda x: len(x[1]), reverse=True)
     total = len(active_demands)
 
     if total == 0:
-        return tp.message(
-            tp.heading("🗳️ Batch Demands & Voting Campaign"),
-            tp.divider(),
-            tp.expandable_quote([
-                tp.bold("ℹ️ No Active Demands Right Now:\n\n"),
-                "Abhi koi pending batch demand list me nahi hai. Aap pehle student ban kar naye batch ki demand submit karein!\n",
-                f"Jaise hi kisi batch ko ", tp.bold(f"{target_votes} Votes"), " milenge, use sabse pehle channel me upload kiya jayega! 🚀"
-            ]),
-            tp.divider(),
-            tp.buttons(
-                tp.btn("➕ Request New Batch", "req_batch_btn", style=tp.Style.SUCCESS),
-                tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
-            )
+        return tp.card(
+            "🗳️ Batch Demands & Voting Campaign",
+            blocks=[
+                tp.callout(
+                    f"Abhi koi pending batch demand list me nahi hai. Aap pehle student ban kar naye batch ki demand submit karein! "
+                    f"Jaise hi kisi batch ko {target_votes} Votes milenge, use sabse pehle upload kiya jayega!",
+                    title="No Active Demands",
+                    kind="info",
+                )
+            ],
+            buttons_rows=[
+                tp.buttons(
+                    tp.btn("➕ Request New Batch", "req_batch_btn", style=tp.Style.SUCCESS),
+                    tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                )
+            ],
         )
 
-    # Store slug/index lookup for safe deep-linking
     slugs_map = DB.setdefault("DEMAND_SLUGS", {})
     for idx, (bname, _) in enumerate(active_demands, start=1):
         slugs_map[str(idx)] = bname
@@ -1411,44 +1614,59 @@ def build_student_batch_demands_msg(user_id: int, bot_username: str = "H4R_Conta
     end_idx = min(start_idx + PER_PAGE, total)
     page_items = active_demands[start_idx:end_idx]
 
-    body_elements = [
-        tp.heading("🗳️ Batch Demands & Voting Campaign"),
-        tp.divider(),
-        tp.para(
-            "📢 ", tp.bold("Target: "), f"Har batch ko upload hone ke liye ", tp.bold(f"{target_votes} Votes"), " chahiye!\n",
-            tp.italic("Apne manpasand batch ko vote karein aur link apne college groups me share karke votes badhayein.")
+    table_rows = [[
+        tp.table_cell("#", is_header=True),
+        tp.table_cell("Batch Demand", is_header=True),
+        tp.table_cell("Votes", is_header=True, align="right"),
+        tp.table_cell("Goal", is_header=True),
+    ]]
+    for rel_idx, (bname, uids) in enumerate(page_items):
+        global_idx = start_idx + rel_idx + 1
+        vcnt = len(uids)
+        short_b = (bname[:20] + "..") if len(bname) > 22 else bname
+        table_rows.append([
+            tp.table_cell(str(global_idx)),
+            tp.table_cell(short_b),
+            tp.table_cell(f"{vcnt}/{target_votes}", align="right"),
+            tp.table_cell("🚀 Ready" if vcnt >= target_votes else f"{max(0, target_votes - vcnt)} left"),
+        ])
+
+    blocks = [
+        tp.kv_table(
+            {
+                "Active Demands": str(total),
+                "Target Votes": f"{target_votes} Votes",
+                "Page": f"{page + 1} / {total_pages}",
+            },
+            code_values=True,
         ),
-        tp.marked(f" 📦 Active Demands: {total} | 🎯 Target: {target_votes} Votes | 📄 Page {page + 1}/{total_pages} "),
-        tp.divider(),
+        tp.table(table_rows, bordered=True, striped=True, compact=True),
+        tp.callout(
+            "Apne manpasand batch ko Vote karein aur link apne college groups me share karke votes badhayein!",
+            kind="tip",
+        ),
     ]
 
     action_buttons = []
     for rel_idx, (bname, uids) in enumerate(page_items):
         global_idx = start_idx + rel_idx + 1
         voters_count = len(uids)
-        pct = min(100, int((voters_count / target_votes) * 100))
-        has_voted = user_id in uids
-        
+        pct = min(100, int((voters_count / max(1, target_votes)) * 100))
+        has_voted = any(str(u) == str(user_id) for u in uids)
+
         deep_link = f"https://t.me/{bot_username}?start=demand_{global_idx}"
         needed = max(0, target_votes - voters_count)
         share_text = f"🔥 Bhaiyon, '{bname}' batch ke liye bas {needed} votes baaki hain! Is link pe click karke vote karo taaki jaldi upload ho: {deep_link}"
         share_url = f"https://t.me/share/url?url={urllib.parse.quote(deep_link)}&text={urllib.parse.quote(share_text)}"
 
-        body_elements.append(tp.meter(f"{global_idx}. {bname}", pct))
-        body_elements.append(
-            tp.para(
-                "   ↳ ", tp.code(f"{voters_count}/{target_votes} Votes"), " — ",
-                tp.bold("Goal Reached! 🚀" if voters_count >= target_votes else f"{needed} more needed"),
-            )
-        )
+        blocks.append(tp.meter(f"{global_idx}. {bname[:28]}", pct))
 
-        row = []
-        if not has_voted:
-            row.append(tp.btn(f"🗳️ Vote #{global_idx}", f"votedmd_{global_idx}", style=tp.Style.SUCCESS))
-        else:
-            row.append(tp.btn(f"✅ Voted ({voters_count})", f"votedmd_{global_idx}", style=tp.Style.PRIMARY))
-        
-        row.append(tp.url_btn(f"📤 Share #{global_idx}", share_url, style=tp.Style.DEFAULT))
+        row = [
+            tp.btn(f"✅ Voted ({voters_count})", f"votedmd_{global_idx}", style=tp.Style.PRIMARY)
+            if has_voted
+            else tp.btn(f"🗳️ Vote #{global_idx}", f"votedmd_{global_idx}", style=tp.Style.SUCCESS),
+            tp.url_btn(f"📤 Share #{global_idx}", share_url, style=tp.Style.DEFAULT),
+        ]
         action_buttons.append(tp.buttons(*row))
 
     nav_btns = []
@@ -1456,29 +1674,31 @@ def build_student_batch_demands_msg(user_id: int, bot_username: str = "H4R_Conta
         nav_btns.append(tp.btn("⬅️ Prev", f"demands_page_{page - 1}", style=tp.Style.DEFAULT))
     if page < total_pages - 1:
         nav_btns.append(tp.btn("Next ➡️", f"demands_page_{page + 1}", style=tp.Style.PRIMARY))
-
-    body_elements.append(tp.divider())
-    body_elements.extend(action_buttons)
     if nav_btns:
-        body_elements.append(tp.buttons(*nav_btns))
+        action_buttons.append(tp.buttons(*nav_btns))
 
-    body_elements.append(
+    action_buttons.append(
         tp.buttons(
             tp.btn("➕ Request New Batch", "req_batch_btn", style=tp.Style.SUCCESS),
-            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)
+            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
         )
     )
-    return tp.message(*body_elements)
+    return tp.card(
+        "🗳️ Batch Demands & Voting Campaign",
+        subtitle=f"Hit {target_votes} votes to fast-track any batch upload!",
+        blocks=blocks,
+        buttons_rows=action_buttons,
+    )
 
 
 async def cast_batch_demand_vote(client: Client, user_id: int, bname: str):
     """Adds a vote for a batch demand and notifies admins if goal reached."""
     reqs = DB.setdefault("BATCH_REQUESTS", {})
     reqs.setdefault(bname, [])
-    
-    if user_id in reqs[bname]:
+
+    if any(str(u) == str(user_id) for u in reqs[bname]):
         return False, f"⚠️ Aap pehle hi **{bname}** ke liye vote kar chuke hain!"
-    
+
     reqs[bname].append(user_id)
     await save_data_async()
     

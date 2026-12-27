@@ -64,6 +64,7 @@ from .common import _SYNC_IN_PROGRESS, _BOT_SELF_ID
 from .economy import *
 from .admin import *
 from .batches import *
+from .batches import _breq_hash, _resolve_breq_target, _sort_batch_requests
 from .userbot import *
 from .broadcast import *
 from .wizards import *
@@ -459,424 +460,271 @@ async def general_callback(client: Client, q: CallbackQuery):
             await q.edit_message_text(info_text, reply_markup=kb, parse_mode=ParseMode.MARKDOWN)
 
         # =====================================================================
-        # 📋 BATCH REQUESTS DEMANDS & CHECKLIST TRACKER (Bot API 10.4 Console)
+        # 📋 BATCH REQUESTS DEMANDS & CHECKLIST TRACKER (TelePyro+ Table Console)
         # =====================================================================
         elif data in ["view_batch_requests", "act_requestbatches", "requestbatches"]:
             if not is_admin(uid):
                 return await send_ephemeral_reply(q.id, "❌ Sirf admins ke liye.", chat_id=q.message.chat.id)
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-            if not reqs:
-                await send_ephemeral_reply(q.id, "📭 Abhi tak koi batch requests nahi aayi hain.", chat_id=q.message.chat.id)
-                msg = build_batch_requests_msg(page=0)
-                return await tp.edit(client, q.message.chat.id, q.message.id, msg)
-
-            def _sort_key(item):
-                bname, uids = item
-                status = statuses.get(bname, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(uids), bname.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            card = build_demands_console_card(sorted_items, page=0)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                msg = build_batch_requests_msg(page=0)
-                await tp.edit(client, q.message.chat.id, q.message.id, msg)
+            await q.answer()
+            msg = build_batch_requests_msg(page=0, tab="pending")
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         # =====================================================================
-        # 📋 BATCH REQUESTS ADVANCED MANAGEMENT SUITE (TABS, DETAIL, ACTIONS)
+        # 📋 BATCH REQUESTS ADVANCED MANAGEMENT SUITE (TABS, DETAIL, HASH-SAFE ACTIONS)
         # =====================================================================
         elif data.startswith("breq_tab_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            new_tab = parts[2]
-            new_page = int(parts[3]) if len(parts) > 3 else 0
-
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-
-            def _sort_key(item):
-                bname, uids = item
-                status = statuses.get(bname, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(uids), bname.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            card = build_demands_console_card(sorted_items, page=new_page, tab=new_tab)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
+            new_tab = parts[2] if len(parts) > 2 else "pending"
+            new_page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
             await q.answer()
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_requests_msg(page=new_page, tab=new_tab)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("breq_p_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            page = int(parts[2])
+            page = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
             tab = parts[3] if len(parts) > 3 else "pending"
-
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-
-            def _sort_key(item):
-                bname, uids = item
-                status = statuses.get(bname, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(uids), bname.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            card = build_demands_console_card(sorted_items, page=page, tab=tab)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
             await q.answer()
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_requests_msg(page=page, tab=tab)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("breq_view_"):
-            # Drill-down: View dedicated batch request details & actions
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            item_global_idx = int(parts[2])
-            page = int(parts[3])
+            token_or_idx = parts[2]
+            page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
             tab = parts[4] if len(parts) > 4 else "pending"
 
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+            bname = _resolve_breq_target(token_or_idx, tab=tab)
+            if not bname:
+                return await q.answer("❌ Batch request nahi mili ya list update ho chuki hai.", show_alert=True)
 
-            def _sort_key(item):
-                bname, uids = item
-                status = statuses.get(bname, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(uids), bname.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            if tab == "pending":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
-            elif tab == "done":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
-            else:
-                filtered = sorted_items
-
-            if item_global_idx < 0 or item_global_idx >= len(filtered):
-                return await q.answer("❌ Invalid request index.", show_alert=True)
-
-            bname, _ = filtered[item_global_idx]
-            card = build_batch_request_detail_card(bname, item_idx=item_global_idx, page=page, tab=tab)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
             await q.answer()
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_request_detail_msg(bname, page=page, tab=tab)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
+
+        elif data.startswith("breq_t_"):
+            # Legacy 1-click toggle fallback from older checklist messages
+            if not is_admin(uid):
+                return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
+            parts = data.split("_")
+            token_or_idx = parts[2]
+            page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+            bname = _resolve_breq_target(token_or_idx, tab="all")
+            if not bname:
+                return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
+            msg = build_batch_request_detail_msg(bname, page=page, tab="all")
+            await q.answer()
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("breq_det_toggle_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            idx_or_enc = parts[3]
-            page = int(parts[4])
+            token_or_idx = parts[3]
+            page = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
             tab = parts[5] if len(parts) > 5 else "pending"
+
+            bname = _resolve_breq_target(token_or_idx, tab=tab)
+            if not bname:
+                return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
 
             reqs = DB.get("BATCH_REQUESTS", {})
             statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-
-            def _sort_key(item):
-                bn, u = item
-                status = statuses.get(bn, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(u), bn.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            if tab == "pending":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
-            elif tab == "done":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
-            else:
-                filtered = sorted_items
-
-            if idx_or_enc.isdigit():
-                item_idx = int(idx_or_enc)
-                if 0 <= item_idx < len(filtered):
-                    bname = filtered[item_idx][0]
-                else:
-                    return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
-            else:
-                bname = urllib.parse.unquote(idx_or_enc)
-                item_idx = 0
-
             uids = reqs.get(bname, [])
             current_status = statuses.get(bname, "pending")
+
             if current_status == "done":
                 statuses[bname] = "pending"
                 await save_data_async()
-                await q.answer(f"⏳ Marked '{bname[:30]}' as Pending (☐)")
+                next_tab = "pending" if tab == "done" else tab
+                await q.answer(f"⏳ Marked '{bname[:30]}' as Pending", show_alert=True)
             else:
                 statuses[bname] = "done"
                 await save_data_async()
+                next_tab = "done" if tab == "pending" else tab
 
-                # Notify students
                 notified_count = 0
+                effect = await tp.pick_effect(client, "🎉") if uids else None
+                effect_id = getattr(effect, "id", None) if effect else None
+                live_card = tp.card(
+                    "🎉 Aapka Requested Batch Live Ho Gaya!",
+                    blocks=[
+                        tp.kv_table({"Requested Batch": bname, "Status": tp.badge("LIVE", "live")}),
+                        tp.callout(
+                            "Aapne is batch ki demand submit ki thi. Admin ne ise bot me live kar diya hai! Abhi access karein.",
+                            kind="success",
+                        ),
+                    ],
+                    buttons_rows=[
+                        tp.buttons(
+                            tp.btn("📚 Open Batches Catalog", "all_batches_0", style=tp.Style.PRIMARY),
+                            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER),
+                        )
+                    ],
+                )
                 for target_uid in uids:
                     try:
-                        notify_kb = InlineKeyboardMarkup([
-                            [InlineKeyboardButton("📚 Open Batches Catalog", callback_data="all_batches_0")],
-                            [InlineKeyboardButton("🏠 Main Menu", callback_data="u_main")]
-                        ])
-                        await client.send_message(
-                            int(target_uid),
-                            f"🎉 **Great News! Aapka Requested Batch Live Ho Chuka Hai!**\n"
-                            f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                            f"📦 **Batch Name:** `{bname}`\n\n"
-                            f"Aapne is batch ke liye demand request submit ki thi. Admin ne ise bot me successfully live kar diya hai!\n\n"
-                            f"Abhi access karke apni preparation continue karein! 🚀",
-                            reply_markup=notify_kb,
-                            parse_mode=ParseMode.MARKDOWN
-                        )
+                        await tp.send(client, int(target_uid), live_card, effect_id=effect_id)
                         notified_count += 1
                     except Exception as err:
+                        if effect_id is not None:
+                            try:
+                                await tp.send(client, int(target_uid), live_card)
+                                notified_count += 1
+                                continue
+                            except Exception:
+                                pass
                         logger.warning(f"Could not notify user {target_uid}: {err}")
 
                 await q.answer(f"✅ Live marked & {notified_count} student(s) notified!", show_alert=True)
 
-            card = build_batch_request_detail_card(bname, item_idx=item_idx, page=page, tab=tab)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_request_detail_msg(bname, page=page, tab=next_tab)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("breq_det_del_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            idx_or_enc = parts[3]
-            page = int(parts[4])
+            token_or_idx = parts[3]
+            page = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
             tab = parts[5] if len(parts) > 5 else "pending"
+
+            bname = _resolve_breq_target(token_or_idx, tab=tab)
+            if not bname:
+                return await q.answer("❌ Request pehle hi delete ho chuki hai.", show_alert=True)
 
             reqs = DB.get("BATCH_REQUESTS", {})
             statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-
-            def _sort_key(item):
-                bn, u = item
-                status = statuses.get(bn, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(u), bn.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            if tab == "pending":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
-            elif tab == "done":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
-            else:
-                filtered = sorted_items
-
-            if idx_or_enc.isdigit():
-                item_idx = int(idx_or_enc)
-                if 0 <= item_idx < len(filtered):
-                    bname = filtered[item_idx][0]
-                else:
-                    return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
-            else:
-                bname = urllib.parse.unquote(idx_or_enc)
-                item_idx = 0
-
-            if bname in reqs:
-                del reqs[bname]
-            if bname in statuses:
-                del statuses[bname]
+            reqs.pop(bname, None)
+            statuses.pop(bname, None)
+            DB.get("BATCH_REQUEST_LINKS", {}).pop(bname, None)
             await save_data_async()
 
             await q.answer(f"🗑️ Request '{bname[:30]}' deleted!", show_alert=True)
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            card = build_demands_console_card(sorted_items, page=page, tab=tab)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_requests_msg(page=page, tab=tab)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("breq_det_link_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            idx_or_enc = parts[3]
+            token_or_idx = parts[3]
             page = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
             tab = parts[5] if len(parts) > 5 else "pending"
 
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+            bname = _resolve_breq_target(token_or_idx, tab=tab)
+            if not bname:
+                return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
 
-            def _sort_key(item):
-                bn, u = item
-                status = statuses.get(bn, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(u), bn.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            if tab == "pending":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
-            elif tab == "done":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
-            else:
-                filtered = sorted_items
-
-            if idx_or_enc.isdigit():
-                item_idx = int(idx_or_enc)
-                if 0 <= item_idx < len(filtered):
-                    bname = filtered[item_idx][0]
-                else:
-                    return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
-            else:
-                bname = urllib.parse.unquote(idx_or_enc)
-
+            bhash = _breq_hash(bname)
             USER_FLOW_STATE[uid] = {"action": "wait_breq_link", "bname": bname, "page": page, "tab": tab}
             await q.answer()
-            cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel", callback_data=f"breq_p_{page}_{tab}")]])
-            await q.message.reply_text(
-                f"🔗 **LINK BATCH TO CHANNEL**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"📦 **Request:** `{bname}`\n\n"
-                f"Kripya bot ke us **Channel ka Numeric ID** bhejein (jaise `-100...`) ya Exact Channel Name jisme yeh batch upload hai.\n\n"
-                f"Jaise hi aap ID bhejenge, students ko direct batch join button ke saath notification chala jayega!",
-                reply_markup=cancel_kb,
-                parse_mode=ParseMode.MARKDOWN
+            link_prompt = tp.card(
+                "🔗 Link Batch to Channel",
+                blocks=[
+                    tp.kv_table({"Request": bname}),
+                    tp.callout(
+                        "Bot ke us Channel ka Numeric ID bhejein (jaise -100...) ya Exact Channel Name jisme yeh batch upload hai. "
+                        "ID milte hi sabhi waiting students ko direct join notification chala jayega!",
+                        kind="info",
+                    ),
+                ],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("❌ Cancel", f"breq_view_{bhash}_{page}_{tab}", style=tp.Style.DANGER),
+                        tp.btn("🔙 Requests List", f"breq_p_{page}_{tab}", style=tp.Style.DEFAULT),
+                    )
+                ],
             )
+            await tp.send(client, q.message.chat.id, link_prompt)
 
         elif data.startswith("breq_det_msg_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            idx_or_enc = parts[3]
+            token_or_idx = parts[3]
             page = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
             tab = parts[5] if len(parts) > 5 else "pending"
 
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+            bname = _resolve_breq_target(token_or_idx, tab=tab)
+            if not bname:
+                return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
 
-            def _sort_key(item):
-                bn, u = item
-                status = statuses.get(bn, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(u), bn.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            if tab == "pending":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
-            elif tab == "done":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
-            else:
-                filtered = sorted_items
-
-            if idx_or_enc.isdigit():
-                item_idx = int(idx_or_enc)
-                if 0 <= item_idx < len(filtered):
-                    bname = filtered[item_idx][0]
-                else:
-                    return await q.answer("❌ Request list updated. Kripya refresh karein.", show_alert=True)
-            else:
-                bname = urllib.parse.unquote(idx_or_enc)
-
+            bhash = _breq_hash(bname)
             uids = DB.get("BATCH_REQUESTS", {}).get(bname, [])
             USER_FLOW_STATE[uid] = {"action": "wait_breq_broadcast", "bname": bname, "page": page, "tab": tab}
             await q.answer()
-            cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancel", callback_data=f"breq_p_{page}_{tab}")]])
-            await q.message.reply_text(
-                f"📢 **BROADCAST TO REQUESTERS**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"📦 **Batch:** `{bname}`\n"
-                f"👥 **Recipients:** `{len(uids)} Students`\n\n"
-                f"Kripya apna text/update message bhejein jo aap in sabhi students ko bhejna chahte hain.\n"
-                f"*(Cancel karne ke liye /cancel likhein)*",
-                reply_markup=cancel_kb,
-                parse_mode=ParseMode.MARKDOWN
+            msg_prompt = tp.card(
+                "📢 Broadcast to Requesters",
+                blocks=[
+                    tp.kv_table({"Batch": bname, "Recipients": f"{len(uids)} Students"}, code_values=True),
+                    tp.callout(
+                        "Apna text/update message chat me bhejein jo in sabhi waiting students ko send karna hai. (/cancel se cancel karein)",
+                        kind="info",
+                    ),
+                ],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("❌ Cancel", f"breq_view_{bhash}_{page}_{tab}", style=tp.Style.DANGER),
+                        tp.btn("🔙 Requests List", f"breq_p_{page}_{tab}", style=tp.Style.DEFAULT),
+                    )
+                ],
             )
+            await tp.send(client, q.message.chat.id, msg_prompt)
 
         elif data == "breq_search_prompt":
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             USER_FLOW_STATE[uid] = "wait_search_breq"
             await q.answer()
-            cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back to Requests", callback_data="breq_p_0_pending")]])
-            await q.message.reply_text(
-                "🔍 **SEARCH BATCH DEMANDS**\n━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                "Kripya koi bhi **Keyword** (e.g. `ALP`, `Science`, `GATE`, `Drishti`) ya **Student ID** type karke bhejein:\n\n"
-                "*(Cancel karne ke liye /cancel likhein)*",
-                reply_markup=cancel_kb,
-                parse_mode=ParseMode.MARKDOWN
+            search_prompt = tp.card(
+                "🔍 Search Batch Demands",
+                blocks=[
+                    tp.callout(
+                        "Koi bhi Keyword (e.g. ALP, Science, GATE, Drishti) ya Student ID / Username type karke bhejein.",
+                        kind="tip",
+                    )
+                ],
+                buttons_rows=[tp.buttons(tp.btn("🔙 Back to Requests", "breq_p_0_pending", style=tp.Style.DANGER))],
             )
+            await tp.send(client, q.message.chat.id, search_prompt)
 
         elif data.startswith("breq_delm_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            page = int(parts[2])
+            page = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
             tab = parts[3] if len(parts) > 3 else "pending"
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-
-            def _sort_key(item):
-                bname, uids = item
-                status = statuses.get(bname, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(uids), bname.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            card = build_demands_console_card(sorted_items, page=page, mode="delete", tab=tab)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
             await q.answer()
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_requests_msg(page=page, tab=tab, mode="delete")
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data.startswith("breq_del_"):
             if not is_admin(uid):
                 return await q.answer("❌ Sirf admins ke liye.", show_alert=True)
             parts = data.split("_")
-            item_global_idx = int(parts[2])
-            page = int(parts[3])
+            token_or_idx = parts[2]
+            page = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
             tab = parts[4] if len(parts) > 4 else "pending"
 
-            reqs = DB.get("BATCH_REQUESTS", {})
-            statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
-
-            def _sort_key(item):
-                bname, uids = item
-                status = statuses.get(bname, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(uids), bname.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            if tab == "pending":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") != "done"]
-            elif tab == "done":
-                filtered = [it for it in sorted_items if statuses.get(it[0], "pending") == "done"]
-            else:
-                filtered = sorted_items
-
-            if item_global_idx >= 0 and item_global_idx < len(filtered):
-                bname, _ = filtered[item_global_idx]
-                if bname in reqs:
-                    del reqs[bname]
-                if bname in statuses:
-                    del statuses[bname]
+            bname = _resolve_breq_target(token_or_idx, tab=tab)
+            if bname:
+                DB.get("BATCH_REQUESTS", {}).pop(bname, None)
+                DB.setdefault("BATCH_REQUEST_STATUS", {}).pop(bname, None)
+                DB.get("BATCH_REQUEST_LINKS", {}).pop(bname, None)
                 await save_data_async()
                 await q.answer(f"🗑️ Deleted: {bname[:25]}", show_alert=True)
+            else:
+                await q.answer("ℹ️ Already deleted.", show_alert=False)
 
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            card = build_demands_console_card(sorted_items, page=page, mode="delete", tab=tab)
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_requests_msg(page=page, tab=tab, mode="delete")
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "breq_clean_done":
             if not is_admin(uid):
@@ -884,6 +732,7 @@ async def general_callback(client: Client, q: CallbackQuery):
 
             reqs = DB.get("BATCH_REQUESTS", {})
             statuses = DB.setdefault("BATCH_REQUEST_STATUS", {})
+            links = DB.get("BATCH_REQUEST_LINKS", {})
 
             done_keys = [k for k, v in statuses.items() if v == "done"]
             cleaned_count = 0
@@ -891,25 +740,14 @@ async def general_callback(client: Client, q: CallbackQuery):
                 if k in reqs:
                     del reqs[k]
                     cleaned_count += 1
-                if k in statuses:
-                    del statuses[k]
+                statuses.pop(k, None)
+                links.pop(k, None)
 
             await save_data_async()
             await q.answer(f"🧹 {cleaned_count} uploaded batch requests clean kar diye gaye!", show_alert=True)
 
-            def _sort_key(item):
-                bname, uids = item
-                status = statuses.get(bname, "pending")
-                status_rank = 0 if status != "done" else 1
-                return (status_rank, -len(uids), bname.lower())
-
-            sorted_items = sorted(reqs.items(), key=_sort_key)
-            card = build_demands_console_card(sorted_items, page=0, mode="normal", tab="pending")
-            pyro_kb = to_pyrogram_markup(card["reply_markup"])
-            try:
-                await q.edit_message_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
-            except Exception:
-                pass
+            msg = build_batch_requests_msg(page=0, tab="pending", mode="normal")
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, msg)
 
         elif data == "act_adminlist":
             await q.answer("Fetching Admin List...")
@@ -1064,16 +902,12 @@ async def general_callback(client: Client, q: CallbackQuery):
             await tp.safe_edit(client, q.message.chat.id, q.message.id, streak_card)
 
         # =====================================================================
-        # 🏆 LIVE REFERRAL LEADERBOARD & PAGINATION
+        # 🏆 LIVE REFERRAL LEADERBOARD & PAGINATION (TelePyro+ Table)
         # =====================================================================
         elif data == "show_leaderboard":
             await q.answer()
-            widget = build_leaderboard_widget(uid, page=0)
-            pm = to_pyrogram_markup(widget.get("reply_markup"))
-            try:
-                await q.edit_message_text(widget["text"], reply_markup=pm, parse_mode=ParseMode.HTML)
-            except MessageNotModified:
-                pass
+            lb_card = build_leaderboard_card(uid, page=0)
+            await tp.safe_edit(client, q.message.chat.id, q.message.id, lb_card)
             return
 
         elif data.startswith("lb_page_"):
@@ -1081,15 +915,11 @@ async def general_callback(client: Client, q: CallbackQuery):
                 page_idx = int(data.split("_")[2])
             except Exception:
                 page_idx = 0
-            widget = build_leaderboard_widget(uid, page=page_idx)
-            pm = to_pyrogram_markup(widget.get("reply_markup"))
-            try:
-                await q.edit_message_text(widget["text"], reply_markup=pm, parse_mode=ParseMode.HTML)
-                await q.answer()
-            except MessageNotModified:
-                await q.answer("✅ Updated to current live rankings!", show_alert=False)
-            except Exception as e:
-                logger.error(f"Error updating leaderboard: {e}")
+            lb_card = build_leaderboard_card(uid, page=page_idx)
+            res = await tp.safe_edit(client, q.message.chat.id, q.message.id, lb_card)
+            if res is None:
+                await q.answer("✅ Rankings pehle se up-to-date hain!", show_alert=False)
+            else:
                 await q.answer()
             return
 
@@ -1113,7 +943,7 @@ async def general_callback(client: Client, q: CallbackQuery):
         # =====================================================================
         # 🙋 REQUEST A BATCH
         # =====================================================================
-        elif data == "req_batch_btn":
+        elif data in ("req_batch_btn", "btn_req_batch"):
             await q.answer()
             USER_FLOW_STATE[uid] = "wait_batch_req"
             req_card = tp.card(
@@ -1126,14 +956,19 @@ async def general_callback(client: Client, q: CallbackQuery):
                         kind="tip",
                     ),
                 ],
-                buttons_rows=[tp.buttons(tp.btn("❌ Cancel", "cancel_user_flow", style=tp.Style.DANGER))],
+                buttons_rows=[
+                    tp.buttons(
+                        tp.btn("🗳️ Active Demands", "menu_batch_demands", style=tp.Style.PRIMARY),
+                        tp.btn("❌ Cancel", "cancel_user_flow", style=tp.Style.DANGER),
+                    )
+                ],
             )
             await tp.safe_edit(client, q.message.chat.id, q.message.id, req_card)
 
         # =====================================================================
         # 🎟️ REDEEM PROMO VOUCHER
         # =====================================================================
-        elif data == "redeem_voucher_btn":
+        elif data in ("redeem_voucher_btn", "claim_voucher_prompt"):
             await q.answer()
             USER_FLOW_STATE[uid] = "wait_voucher_code"
             v_card = tp.card(
@@ -1249,8 +1084,8 @@ async def general_callback(client: Client, q: CallbackQuery):
         # =====================================================================
         # 🔗 SHARE SPECIFIC BATCH & DEEP-LINK REDIRECT LOGIC
         # =====================================================================
-        elif data.startswith("open_batch_"):
-            cid = int(data.split("_")[2])
+        elif data.startswith(("open_batch_", "binfo_")):
+            cid = int(data.split("_")[-1])
             user_key = uid if uid in DB["USER_DATA"] else str(uid)
             
             # Remove pending batch state so they don't get stuck in a loop
@@ -1387,7 +1222,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             return
 
         # --- HOME MENU: REFER & EARN LAYOUT ---
-        elif data == "menu_refer":
+        elif data in ("menu_refer", "u_ref_card"):
             try:
                 await q.answer()
                 import urllib.parse
@@ -1458,7 +1293,7 @@ async def general_callback(client: Client, q: CallbackQuery):
         # =====================================================================
         # 🎁 GIVEAWAY & BATCH DEMANDS VIRAL SUITE CALLBACKS
         # =====================================================================
-        elif data == "menu_giveaway":
+        elif data in ("menu_giveaway", "gw_hub"):
             await q.answer()
             from .economy import build_giveaway_hub_msg
             bot_info = getattr(client, "me", None)
@@ -1891,7 +1726,7 @@ async def general_callback(client: Client, q: CallbackQuery):
             )
             await tp.safe_edit(client, q.message.chat.id, q.message.id, myb_card)
 
-        elif data.startswith("all_batches_"):
+        elif data == "u_batches" or data.startswith("all_batches_"):
             await q.answer()
             categories = DB.get("CATEGORIES", DEFAULT_CATEGORIES)
             cat_btns = [tp.btn(f"📁 {cat}", f"showcat_{i}", style=tp.Style.PRIMARY if i == 0 else tp.Style.DEFAULT) for i, cat in enumerate(categories)]

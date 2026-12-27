@@ -263,6 +263,113 @@ async def cmd_genvoucher_from_wizard(client: Client, message: Message):
     await message.reply_text(card["text"], reply_markup=pyro_kb, parse_mode=ParseMode.HTML)
 
 
+def build_leaderboard_card(user_id: int, page: int = 0):
+    """
+    Live Hall of Fame & Referral Leaderboard rendered with a structured TelePyro+ table.
+    """
+    user_db = DB.get("USER_DATA", {})
+    ranked = []
+    for uid, udata in user_db.items():
+        inv = int(udata.get("total_invited", 0))
+        coins = round(float(udata.get("referral_count", 0)), 1)
+        if inv > 0 or coins > 0:
+            ranked.append({
+                "id": str(uid),
+                "name": str(udata.get("name") or f"Student {uid}"),
+                "invites": inv,
+                "coins": coins,
+            })
+
+    ranked.sort(key=lambda x: (x["invites"], x["coins"]), reverse=True)
+    total_ranked = len(ranked)
+
+    my_rank = "N/A"
+    my_invites = 0
+    my_coins = 0.0
+    for idx, r in enumerate(ranked, start=1):
+        if r["id"] == str(user_id):
+            my_rank = f"#{idx}"
+            my_invites = r["invites"]
+            my_coins = r["coins"]
+            break
+
+    per_page = 8
+    total_pages = max(1, (total_ranked + per_page - 1) // per_page)
+    page = max(0, min(page, total_pages - 1))
+    items = ranked[page * per_page : (page + 1) * per_page]
+
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+    blocks = [
+        tp.kv_table(
+            {
+                "Competitors": f"{total_ranked} Students",
+                "Your Rank": f"{my_rank} ({my_invites} Invites • {my_coins} Coins)",
+                "Page": f"{page + 1} / {total_pages}",
+            },
+            code_values=True,
+        ),
+    ]
+
+    if items:
+        table_rows = [[
+            tp.table_cell("Rank", is_header=True),
+            tp.table_cell("Student", is_header=True),
+            tp.table_cell("Invites", is_header=True, align="right"),
+            tp.table_cell("Coins", is_header=True, align="right"),
+        ]]
+        for idx, item in enumerate(items, start=page * per_page + 1):
+            badge = medals.get(idx, f"#{idx}")
+            cname = item["name"][:18]
+            if item["id"] == str(user_id):
+                cname = f"{cname[:15]} 📍"
+            table_rows.append([
+                tp.table_cell(badge),
+                tp.table_cell(cname),
+                tp.table_cell(str(item["invites"]), align="right"),
+                tp.table_cell(str(item["coins"]), align="right"),
+            ])
+        blocks.append(tp.table(table_rows, bordered=True, striped=True, compact=True))
+    else:
+        blocks.append(
+            tp.callout(
+                "Abhi koi ranking record nahi hai. Dosto ko invite karke #1 banein!",
+                kind="info",
+            )
+        )
+
+    blocks.append(
+        tp.callout(
+            "Har dost ko invite karne par Coins milte hain jisse batches unlock hote hain!",
+            kind="tip",
+        )
+    )
+
+    btn_rows = []
+    nav_row = []
+    if page > 0:
+        nav_row.append(tp.btn("◀ Prev", f"lb_page_{page - 1}", style=tp.Style.DEFAULT))
+    nav_row.append(tp.btn(f"📄 {page + 1}/{total_pages}", f"lb_page_{page}", style=tp.Style.DEFAULT))
+    if page < total_pages - 1:
+        nav_row.append(tp.btn("Next ▶", f"lb_page_{page + 1}", style=tp.Style.PRIMARY))
+    if nav_row:
+        btn_rows.append(tp.buttons(*nav_row))
+
+    btn_rows.append(
+        tp.buttons(
+            tp.btn("👥 Invite & Climb Rank", "menu_refer", style=tp.Style.SUCCESS),
+            tp.btn("🔄 Live Refresh", f"lb_page_{page}", style=tp.Style.PRIMARY),
+        )
+    )
+    btn_rows.append(tp.buttons(tp.btn("🏠 Main Menu", "u_main", style=tp.Style.DANGER)))
+
+    return tp.card(
+        "🏆 Live Hall of Fame & Leaderboard",
+        subtitle="Top Referring Students",
+        blocks=blocks,
+        buttons_rows=btn_rows,
+    )
+
+
 def build_student_wallet_card(uid: int, user_obj_or_name=None, u_data: dict = None):
     """Shared TelePyro+ Student Wallet & Pass card for /myinfo, my_info, and wallet_refresh_."""
     if u_data is None:
