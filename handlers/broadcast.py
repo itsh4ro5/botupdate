@@ -148,7 +148,7 @@ def _build_preset_rich_msg(mode: str, raw_text: str):
         )
     if mode == "release":
         version = parts[0] or "v2.0"
-        highlights = parts[1] if len(parts) > 1 and parts[1] else "Major speed, interactive UI & AI Tutor upgrades are now live!"
+        highlights = parts[1] if len(parts) > 1 and parts[1] else "Major speed, interactive UI & broadcast upgrades are now live!"
         raw_changes = parts[2] if len(parts) > 2 else ""
         changes = [c.strip() for c in raw_changes.split(";") if c.strip()]
         return tp.release_card(
@@ -157,7 +157,7 @@ def _build_preset_rich_msg(mode: str, raw_text: str):
             changes=changes,
             cta_buttons=[
                 tp.btn("🚀 Explore Updates", "u_main", style=tp.Style.PRIMARY),
-                tp.btn("🤖 Try AI Tutor", "menu_ai_tutor", style=tp.Style.SUCCESS),
+                tp.btn("🌐 All Batches", "all_batches_0", style=tp.Style.SUCCESS),
             ],
         )
     if mode == "alert":
@@ -198,7 +198,7 @@ def _build_preset_rich_msg(mode: str, raw_text: str):
         },
         cta_buttons=[
             tp.btn("🌐 All Batches", "all_batches_0", style=tp.Style.PRIMARY),
-            tp.btn("🧠 Quick Quiz", "menu_quick_quiz", style=tp.Style.SUCCESS),
+            tp.btn("🏠 Main Menu", "u_main", style=tp.Style.SUCCESS),
         ],
     )
 
@@ -230,11 +230,10 @@ def _build_studio_home_card():
                     tp.btn("🚀 Release Notes Card", "bcs_mode_release", style=tp.Style.PRIMARY),
                     tp.btn("⚠️ Alert / ETA Card", "bcs_mode_alert", style=tp.Style.DANGER),
                     tp.btn("📰 Study Digest Card", "bcs_mode_digest", style=tp.Style.PRIMARY),
-                    tp.btn("📊 Live Poll / Quiz", "bcs_mode_poll", style=tp.Style.SUCCESS),
-                    tp.btn("❌ Cancel", "bc_no", style=tp.Style.DANGER),
                 ],
                 cols=2,
-            )
+            ),
+            tp.buttons(tp.btn("❌ Cancel", "bc_no", style=tp.Style.DANGER)),
         ],
     )
 
@@ -732,29 +731,9 @@ async def broadcast_callback(client: Client, q: CallbackQuery):
 
     if q.data.startswith("bcs_mode_"):
         mode = q.data.replace("bcs_mode_", "", 1)
-        if mode == "poll":
-            await q.answer()
-            BROADCAST_STATE.pop(uid, None)
-            return await tp.safe_edit(
-                client,
-                q.message.chat.id,
-                q.message.id,
-                tp.card(
-                    "📊 Live Poll & Quiz Broadcaster",
-                    blocks=[
-                        tp.callout(
-                            "Seedha command chalayein aur instant interactive Poll Card + Broadcast button payein:\n\n"
-                            "/createpoll Aaj konsa subject revise karein? | Polity | Science | Current Affairs | PYQs",
-                            title="One-Line Command",
-                            kind="tip",
-                        )
-                    ],
-                    buttons_rows=[tp.buttons(tp.btn("🔙 Back to Studio", "dash_comms", style=tp.Style.DANGER))],
-                ),
-            )
         prompts = {
             "promo": "Title | Description | NewPrice | OldPrice | Coupon | Hours\nExample:\nSSC JE Maha Offer | Complete Non-Tech + Civil Notes | 199 | 499 | SSC50 | 24",
-            "release": "Version | Highlights | Feature 1 ; Feature 2 ; Feature 3\nExample:\nv2.5 | AI Doubt Solver & Live Quiz Live! | Live Streaming AI ; Auto-Delete Invites ; Instant Polls",
+            "release": "Version | Highlights | Feature 1 ; Feature 2 ; Feature 3\nExample:\nv2.5 | Speed & Study Hub Upgrades Live! | Interactive Cards ; Auto-Delete Invites ; Smart Broadcast",
             "alert": "Title | Message | level(info/warn/danger) | ETA_Minutes\nExample:\nServer Maintenance | Bot 15 min baad restart hoga | warn | 15",
             "digest": "Title | Subtitle | Section1: Summary1 ; Section2: Summary2\nExample:\nWeekly Exam Digest | Top Highlights | Polity: Art 315 Notes Added ; Vacancy: RRB JE 2026 Live",
         }

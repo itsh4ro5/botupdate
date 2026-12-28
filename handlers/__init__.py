@@ -13,5 +13,4 @@ from .menus import *
 from .admin import *
 from .wizards import *
 from .support import *
-from .ai_studio import *
 from .callbacks import *

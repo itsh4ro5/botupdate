@@ -690,9 +690,6 @@ async def cmd_stats(client: Client, message: Message):
     special_cnt = len(DB.get("SPECIAL_CHANNELS", {}))
     blocked_cnt = len(DB.get("BLOCKED_USERS", []))
     testers_cnt = len(DB.get("TESTER_IDS", []))
-    live_polls_cnt = len(DB.get("LIVE_POLLS", {}))
-    from .ai_studio import has_gemini_api_key
-    ai_status = tp.badge("GEMINI STREAMING", "live") if has_gemini_api_key() else tp.badge("SMART LOCAL", "info")
 
     stats_card = tp.card(
         "📊 System Telemetry & Live Statistics",
@@ -712,8 +709,6 @@ async def cmd_stats(client: Client, message: Message):
                 {
                     "Storage": "MongoDB ☁️" if MONGO_URL else "Local JSON 💾",
                     "Maintenance Mode": tp.badge("ON", "danger") if DB.get("MAINTENANCE_MODE", False) else tp.badge("LIVE", "live"),
-                    "AI Tutor Engine": ai_status,
-                    "Live Polls": str(live_polls_cnt),
                     "New User Entry": tp.badge("LOCKED", "warn") if not DB.get("NEW_USERS_ALLOWED", True) else tp.badge("OPEN", "ok"),
                     "Free / Paid Lock": f"{'🔒' if DB.get('FREE_LOCKED') else '🔓'} / {'🔒' if DB.get('PAID_LOCKED') else '🔓'}",
                     "Test Bot / Testers": f"{'🔒' if DB.get('TEST_BOT_LOCKED') else '🔓'} ({testers_cnt} testers)",
@@ -724,13 +719,53 @@ async def cmd_stats(client: Client, message: Message):
             [
                 tp.btn("⚙️ Owner Terminal", "dash_home", style=tp.Style.PRIMARY),
                 tp.btn("🔒 Security & Locks", "dash_locks", style=tp.Style.SUCCESS),
-                tp.btn("🤖 Test AI Mode", "menu_ai_tutor", style=tp.Style.PRIMARY),
-                tp.btn("🧠 Live Quick Quiz", "menu_quick_quiz", style=tp.Style.DEFAULT),
             ],
             cols=2,
         ),
     )
     await send_card_reply(client, message, stats_card)
+
+
+async def cmd_tempmsg(client: Client, message: Message):
+    if not is_admin_msg(message):
+        return
+    args = get_args(message)
+    if len(args) < 2 or not args[0].isdigit():
+        return await send_card_reply(
+            client,
+            message,
+            tp.card(
+                "⏱️ Self-Destruct Message Studio",
+                blocks=[
+                    tp.callout("Usage: /tempmsg <seconds> <message text>", kind="info"),
+                    tp.para("Example: ", tp.code("/tempmsg 30 Flash notice disappears in 30 seconds!")),
+                ],
+            ),
+        )
+    secs = max(5, min(3600, int(args[0])))
+    content = (message.text or "").split(None, 2)[2]
+    thread_id = getattr(message, "message_thread_id", None)
+    temp_card = tp.card(
+        "⏱️ Flash / Self-Destruct Notice",
+        blocks=[
+            tp.callout(content, kind="warn"),
+            tp.kv_table({"Auto-Deletes": tp.countdown(timedelta(seconds=secs)), "Duration": f"{secs}s"}),
+        ],
+    )
+    expired_card = tp.card(
+        "💨 Temporary Notice Expired",
+        blocks=[tp.callout(f"This {secs}s temporary notice has expired.", kind="info")],
+    )
+    temp_kw = {"message_thread_id": int(thread_id)} if thread_id else {}
+    await tp.send_temp(
+        client,
+        message.chat.id,
+        temp_card,
+        ttl=float(secs),
+        on_expire="edit",
+        expired_msg=expired_card,
+        **temp_kw,
+    )
 
 
 async def cmd_cancel(client: Client, message: Message):
@@ -741,8 +776,6 @@ async def cmd_cancel(client: Client, message: Message):
         del BROADCAST_STATE[uid]
     if uid in ADMIN_WIZARD:
         del ADMIN_WIZARD[uid]
-    from .ai_studio import AI_TUTOR_ACTIVE
-    AI_TUTOR_ACTIVE.discard(uid)
     await message.reply_text("  Cancelled")
 
 

@@ -145,12 +145,6 @@ async def handle_user_flow_messages(client: Client, message: Message) -> bool:
     uid = message.from_user.id
     state = USER_FLOW_STATE.get(uid)
     if not state:
-        try:
-            from .ai_studio import handle_ai_tutor_message
-            if await handle_ai_tutor_message(client, message):
-                return True
-        except Exception as e:
-            logger.warning(f"AI Tutor routing error: {e}")
         return False
 
     text = (message.text or "").strip()

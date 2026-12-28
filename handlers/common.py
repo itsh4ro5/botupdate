@@ -274,8 +274,6 @@ async def set_role_based_commands(user_id: int, client: Client):
     try:
         user_cmds = [
             BotCommand("start", "Open Main Menu"),
-            BotCommand("ai", "AI Study Tutor & Doubt Solver"),
-            BotCommand("quickquiz", "Live Interactive Quick Quiz"),
             BotCommand("study", "Launch Study Hub & Pomodoro"),
             BotCommand("giveaway", "Mega Batch Giveaway"),
             BotCommand("demands", "Vote for Next Batch"),
@@ -286,15 +284,12 @@ async def set_role_based_commands(user_id: int, client: Client):
         if str(user_id) == str(OWNER_ID) or is_admin(user_id):
             admin_cmds = user_cmds + [
                 BotCommand("broadcast", "Broadcast Studio v2"),
-                BotCommand("createpoll", "Create Live Poll Card"),
                 BotCommand("tempmsg", "Send Auto-Delete Message"),
                 BotCommand("stats", "Bot Statistics"),
                 BotCommand("batchstats", "Batch Info"),
                 BotCommand("genvoucher", "Generate Promo Code"),
                 BotCommand("batchrequests", "View Batch Requests"),
             ]
-            if str(user_id) == str(OWNER_ID):
-                admin_cmds.append(BotCommand("setgeminikey", "Set Gemini AI API Key"))
             await client.set_bot_commands(
                 admin_cmds, scope=BotCommandScopeChat(chat_id=user_id)
             )

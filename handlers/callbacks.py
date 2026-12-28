@@ -81,14 +81,11 @@ async def general_callback(client: Client, q: CallbackQuery):
     if uid in DB.get("BLOCKED_USERS", []) or str(uid) in DB.get("BLOCKED_USERS", []):
         return await q.answer("🚫 You are blocked by the admin.", show_alert=True)
     try:
-        from .ai_studio import AI_TUTOR_ACTIVE, handle_ai_studio_callback
-
         # Strict Global Maintenance Mode Gate (Native Modal Pop-Up on ANY button press)
         if config.is_maintenance_active() and not config.can_bypass_maintenance(uid):
             USER_FLOW_STATE.pop(uid, None)
             ADMIN_WIZARD.pop(uid, None)
             BROADCAST_STATE.pop(uid, None)
-            AI_TUTOR_ACTIVE.discard(uid)
             return await q.answer(MAINTENANCE_POPUP_TEXT, show_alert=True)
 
         if data == "maint_status_check":
@@ -99,8 +96,6 @@ async def general_callback(client: Client, q: CallbackQuery):
             return await wizard_callback(client, q)
         if data.startswith("bcs_") or (data.startswith("bc_") and not data.startswith("bc_giveaway_")) or data.startswith("post_ttl_"):
             return await broadcast_callback(client, q)
-        if await handle_ai_studio_callback(client, q):
-            return
         if data == "role_selector":
             if not is_admin(uid):
                 return await q.answer("  Access Denied!", show_alert=True)
@@ -849,7 +844,6 @@ async def general_callback(client: Client, q: CallbackQuery):
 
         elif data == "u_main":
             await q.answer()
-            AI_TUTOR_ACTIVE.discard(uid)
             await show_user_menu_cb(client, q)
 
         # =====================================================================
@@ -1001,7 +995,6 @@ async def general_callback(client: Client, q: CallbackQuery):
         elif data == "cancel_user_flow":
             await q.answer("Cancelled")
             USER_FLOW_STATE.pop(uid, None)
-            AI_TUTOR_ACTIVE.discard(uid)
             await show_user_menu_cb(client, q)
 
         # =====================================================================
